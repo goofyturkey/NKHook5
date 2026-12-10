@@ -15,6 +15,8 @@
 # 3. Linux/ProcessRuntime.cc takes the address of MemRange::start instead of
 #    calling it.
 # 4. RuntimeModule has no load_address member; the field is called base.
+# 5. code-patch-tool-posix.cc includes core/arch/Cpu.h, which does not exist
+#    anywhere in Dobby (it was folded into CpuRegister.h) and is not needed.
 
 if(NOT DOBBY_SOURCE_DIR)
     message(FATAL_ERROR "patch-dobby: DOBBY_SOURCE_DIR is not set")
@@ -28,6 +30,12 @@ function(nkhook_patch file old new label)
     file(READ "${file}" content)
     string(FIND "${content}" "${old}" pos)
     if(pos EQUAL -1)
+        # Not there: either it is already patched, or the file changed shape.
+        string(FIND "${content}" "${new}" new_pos)
+        if(NOT new_pos EQUAL -1)
+            message(STATUS "patch-dobby: ${label} already applied (${file})")
+            return()
+        endif()
         message(FATAL_ERROR "patch-dobby: could not find the ${label} text in ${file}")
     endif()
     string(REPLACE "${old}" "${new}" content "${content}")
@@ -52,8 +60,8 @@ endif()
 
 #--- 2. make_memory_readable ----------------------------------------------
 nkhook_patch("${ARCH}"
-    "#include <sys/types.h>\n#include <stddef.h>\n"
-    "#include <sys/types.h>\n#include <stddef.h>\n#include <sys/mman.h>\n#include <unistd.h>\n#include <cstdint>\n"
+    "#include <sys/types.h>\n#include <stddef.h>\n#include \"pac_kit.h\"\n"
+    "#include <sys/types.h>\n#include <stddef.h>\n#include <sys/mman.h>\n#include <unistd.h>\n#include <cstdint>\n#include \"pac_kit.h\"\n"
     "os_arch_features includes")
 nkhook_patch("${ARCH}"
     "#if defined(ANDROID)\n  auto page = (void *)ALIGN_FLOOR(address, OSMemory::PageSize());\n  if (!OSMemory::SetPermission(page, OSMemory::PageSize(), kReadExecute)) {\n    return;\n  }\n#endif"
@@ -73,3 +81,7 @@ nkhook_patch("${LINUX_RT}"
 #--- 4. RuntimeModule::load_address -> base -------------------------------
 nkhook_patch("${LINUX_RT}" ".load_address" ".base" "load_address -> base")
 nkhook_patch("${ELF_RESOLVER}" ".load_address" ".base" "load_address -> base")
+
+#--- 5. stale include of a header Dobby no longer ships -------------------
+set(CODE_PATCH_TOOL "${DOBBY_SOURCE_DIR}/source/Backend/UserMode/ExecMemory/code-patch-tool-posix.cc")
+nkhook_patch("${CODE_PATCH_TOOL}" "#include \"core/arch/Cpu.h\"\n" "" "stale core/arch/Cpu.h include")

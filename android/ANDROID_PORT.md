@@ -228,6 +228,11 @@ does not build against a current NDK/LLVM unchanged; four independent fixes:
 | `common/os_arch_features.h` | `make_memory_readable` calls `OSMemory`, but `platform.h` (which declares it) is in an include cycle with this header, so the declaration is not reliably visible | call `mprotect` directly |
 | `…/Linux/ProcessRuntime.cc` | `a.start` / `b.start` — `MemRange::start` is a method | `a.start()` / `b.start()` |
 | `…/Linux/ProcessRuntime.cc`, `elf/dobby_symbol_resolver.cc` | `module.load_address` — the `RuntimeModule` field is called `base` | `.base` |
+| `…/ExecMemory/code-patch-tool-posix.cc` | `#include "core/arch/Cpu.h"` — the header does not exist anywhere in Dobby | drop the stale include |
+
+The script is idempotent: a replacement that is already in place is reported and
+skipped, so CMake reconfiguring against an already-populated `FetchContent`
+tree is safe.
 
 Every replacement is verified and the configure fails if a template stops
 matching, so a Dobby update cannot silently reintroduce a breakage.
