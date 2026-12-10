@@ -53,6 +53,10 @@ std::recursive_mutex g_mutex;
 bool g_started = false;
 bool g_modsLoaded = false;
 
+// The one mod archive extension the launcher accepts. Mirrored by
+// Constants.MOD_EXTENSION on the Java side and in android/README.md.
+constexpr const char* kModExtension = ".nkh";
+
 ModuleInfo g_native{};
 zip::Archive g_jet;                 // the game's Assets/BTD5.jet
 AAsset* g_jetAsset = nullptr;
@@ -225,7 +229,11 @@ void loadMods() {
         if (!entry.is_regular_file()) continue;
         auto ext = entry.path().extension().string();
         for (auto& c : ext) c = (char)tolower((unsigned char)c);
-        if (ext != ".nkmod" && ext != ".zip" && ext != ".jet") continue;
+        if (ext != kModExtension) {
+            NKH_LOGD("ignoring %s: mods must be %s",
+                     entry.path().filename().string().c_str(), kModExtension);
+            continue;
+        }
         try {
             auto arch = std::make_shared<assets::ModArchive>();
             if (!arch->OpenRead(entry.path())) continue;

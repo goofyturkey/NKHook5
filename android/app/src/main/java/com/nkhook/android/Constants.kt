@@ -14,6 +14,13 @@ object Constants {
     /** Where mods live, inside this launcher's external files dir. */
     const val MODS_DIRNAME = "Mods"
 
+    /**
+     * The mod archive extension. A mod is a zip with `modinfo.json` at the root
+     * and asset entries under `Assets/<Bin>/...` -- the same layout the Windows
+     * loader and DevKit produce, only renamed.
+     */
+    const val MOD_EXTENSION = "nkh"
+
     /** Asset paths the engine reads relative to the APK assets root. */
     const val JET_PATH = "Assets/BTD5.jet"
 

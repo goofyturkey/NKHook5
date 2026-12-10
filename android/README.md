@@ -35,7 +35,7 @@ Win32 build.
 
 ```bash
 adb install android/app/build/outputs/apk/debug/app-debug.apk
-adb push MyMod.nkmod /sdcard/Android/data/com.nkhook.android/files/Mods/
+adb push MyMod.nkh /sdcard/Android/data/com.nkhook.android/files/Mods/
 ```
 
 Then open the **NKHook5** app (not the normal game icon) and tap *Launch Bloons
@@ -43,7 +43,7 @@ TD 5*. Logs: `adb logcat -s NKHook5 NKHook5Launcher`.
 
 ## Mod format
 
-A mod is a `.zip` / `.nkmod` with:
+A mod is a `.nkh` (a plain zip) with:
 
 ```
 modinfo.json

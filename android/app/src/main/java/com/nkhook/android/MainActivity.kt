@@ -62,7 +62,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(16), 0, dp(4))
         })
         root.addView(TextView(this).apply {
-            text = "Drop .nkmod / .zip files in:\n${ModsRepository.modsDir(this@MainActivity)}"
+            text = "Drop .${Constants.MOD_EXTENSION} mod files in:\n${ModsRepository.modsDir(this@MainActivity)}"
             textSize = 11f
             setPadding(0, 0, 0, dp(8))
         })

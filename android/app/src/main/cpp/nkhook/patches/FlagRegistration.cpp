@@ -85,9 +85,11 @@ void* loadCategoryHook(void* self, int category, const std::string* stringList,
 std::uint64_t lookupHook(void* self, int categoryId, const std::string* textId) {
     auto original = reinterpret_cast<StringLookupFn>(g_origLookup);
     std::uint64_t result = textId ? original(self, categoryId, textId) : 0;
+    if (result != 0 || !textId) return result;
 
-    // The game returns 0 for an unknown name and silently drops the flag, so
-    // the mod flag table has to be consulted as well.
+    // Only reach for the mod table when the game did not know the name: it
+    // returns 0 for an unknown one and silently drops the flag. Overriding a
+    // non-zero result would shadow every vanilla type with "INVALID".
     if (self == g_towerFactory && categoryId == 0)
         return g_towerFlags.GetFlag(*textId);
     if (self == g_bloonFactory) {

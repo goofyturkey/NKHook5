@@ -1,5 +1,5 @@
 #pragma once
-// ModArchive.hpp -- a .nkmod / .zip mod file. Ported from Common/Files/ModArchive
+// ModArchive.hpp -- a .nkh mod file. Ported from Common/Files/ModArchive
 // and ZipBase, but backed by the local zip reader instead of ZipLib.
 
 #include "ModInfo.hpp"
