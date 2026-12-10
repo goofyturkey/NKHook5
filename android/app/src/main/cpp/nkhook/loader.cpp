@@ -1,0 +1,396 @@
+#include "loader.hpp"
+
+#include "elf_util.hpp"
+#include "hook.hpp"
+#include "../log.hpp"
+#include "signatures.hpp"
+
+#include "assets/AssetServer.hpp"
+#include "assets/ModAssetSource.hpp"
+#include "extensions/Extensions.hpp"
+#include "zip/minizip.hpp"
+
+#include <android/asset_manager.h>
+#include <dobby.h>
+
+#include <cctype>
+#include <cstring>
+#include <filesystem>
+#include <sys/mman.h>
+#include <mutex>
+#include <vector>
+
+namespace nkhook {
+
+// Wraps the game's BTD5.jet so the zip reader can pull entries out of the APK
+// asset without loading the whole archive.
+class AAssetReader : public zip::Reader {
+    AAsset* asset_;
+public:
+    explicit AAssetReader(AAsset* a) : asset_(a) {}
+    bool Read(std::uint64_t offset, void* dst, std::size_t len) override {
+        if (AAsset_seek64(asset_, (off_t)offset, SEEK_SET) < 0) return false;
+        return AAsset_read(asset_, dst, len) == (int)len;
+    }
+    std::uint64_t Size() override { return (std::uint64_t)AAsset_getLength64(asset_); }
+};
+
+namespace {
+
+void bootstrapExtensions(assets::AssetServer* server);
+
+// --- configuration --------------------------------------------------------
+std::string g_modsDir;
+std::string g_dataDir;
+AAssetManager* g_assetManager = nullptr;
+
+std::recursive_mutex g_mutex;
+bool g_started = false;
+bool g_modsLoaded = false;
+
+ModuleInfo g_native{};
+zip::Archive g_jet;                 // the game's Assets/BTD5.jet
+AAsset* g_jetAsset = nullptr;
+
+// --- CUnzippedFile layout -------------------------------------------------
+// The game returns a CUnzippedFile for assets that live inside BTD5.jet. The
+// offsets are not in the decomp database, but the Windows class layout is
+// (NKHook5/Classes/CUnzippedFile.h, with static_asserts):
+//
+//   x86    0x00 vptr | 0x04 fileContent | 0x08 FileReadResult (0x10)
+//          0x18 fileSize | 0x1C nfw::string filePath   sizeof 0x38
+//
+// Widening to AArch64 (8-byte pointers/size_t, libc++ std::string) predicts:
+//   arm64  0x00 vptr | 0x08 fileContent | 0x10 FileReadResult (0x20)
+//          0x30 fileSize | 0x38 nfw::string filePath
+//
+// Those predicted offsets are tried first; the scan is the fallback for a
+// build that packs the struct differently. See ANDROID_PORT.md §7.
+struct UnzippedLayout {
+    bool valid = false;
+    std::size_t objectSize = 0x50;
+    int contentOff = -1;   // void* fileContent
+    int sizeOff = -1;      // uint32 fileSize
+    int pathOff = -1;      // nfw::string filePath (optional)
+};
+UnzippedLayout g_layout;
+
+constexpr int kPredictedContentOff = 0x08;
+constexpr int kPredictedSizeOff = 0x30;
+constexpr int kPredictedPathOff = 0x38;
+
+bool isCUnzippedFile(const void* p) {
+    if (!p) return false;
+    void* const* vtable = reinterpret_cast<void* const*>(p);
+    return (std::uintptr_t)vtable == g_native.base + sig::CUnzippedFile_VTABLE;
+}
+
+// Is `p` readable for `len` bytes? Cheap guard against wild pointers.
+bool readable(const void* p, std::size_t len) {
+    if (!p || len == 0) return false;
+    // Probe the first and last byte; good enough to reject obvious garbage.
+    // msync reports ENOMEM for an unmapped range without dereferencing it.
+    return msync(reinterpret_cast<void*>(const_cast<void*>(p)), len, MS_ASYNC) == 0;
+}
+
+// Does `off` look like the fileContent/fileSize pair for this object?
+bool matchesLayout(const std::uint8_t* bytes, int contentOff, int sizeOff,
+                   const std::vector<std::uint8_t>& vanilla) {
+    if (contentOff < 0 || sizeOff < 0 || contentOff == sizeOff) return false;
+    std::uintptr_t candidate = 0;
+    memcpy(&candidate, bytes + contentOff, sizeof(candidate));
+    if (candidate == 0) return false;
+    const auto* cp = reinterpret_cast<const std::uint8_t*>(candidate);
+    std::size_t probeLen = vanilla.size() < 64 ? vanilla.size() : 64;
+    if (probeLen && (!readable(cp, probeLen) ||
+                     memcmp(cp, vanilla.data(), probeLen) != 0))
+        return false;
+    std::uint32_t size = 0;
+    memcpy(&size, bytes + sizeOff, sizeof(size));
+    return size == vanilla.size();
+}
+
+void probeLayout(const void* obj, const std::vector<std::uint8_t>& vanilla) {
+    if (g_layout.valid || !obj || vanilla.empty()) return;
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(obj);
+
+    // Fast path: the offsets predicted from the Windows class layout.
+    if (matchesLayout(bytes, kPredictedContentOff, kPredictedSizeOff, vanilla)) {
+        g_layout.contentOff = kPredictedContentOff;
+        g_layout.sizeOff = kPredictedSizeOff;
+        g_layout.pathOff = kPredictedPathOff;
+        g_layout.valid = true;
+        NKH_LOGI("CUnzippedFile layout: predicted arm64 offsets confirmed "
+                 "(fileContent=+0x%x fileSize=+0x%x filePath=+0x%x)",
+                 g_layout.contentOff, g_layout.sizeOff, g_layout.pathOff);
+        return;
+    }
+
+    // Fallback: scan the first 0x40 bytes for a pointer to the vanilla data
+    // paired with a u32 equal to its length.
+    std::size_t probeLen = vanilla.size() < 64 ? vanilla.size() : 64;
+
+    for (int off = 0; off <= 0x40; off += 4) {
+        std::uintptr_t candidate = 0;
+        memcpy(&candidate, bytes + off, sizeof(candidate));
+        if (candidate == 0) continue;
+        const auto* cp = reinterpret_cast<const std::uint8_t*>(candidate);
+        if (!readable(cp, probeLen ? probeLen : 1)) continue;
+        if (probeLen && memcmp(cp, vanilla.data(), probeLen) != 0) continue;
+        g_layout.contentOff = off;
+        break;
+    }
+    if (g_layout.contentOff < 0) {
+        NKH_LOGW("CUnzippedFile probe: could not find fileContent");
+        return;
+    }
+    for (int off = 0; off <= 0x40; off += 4) {
+        if (off == g_layout.contentOff) continue;
+        std::uint32_t v = 0;
+        memcpy(&v, bytes + off, sizeof(v));
+        if (v == vanilla.size()) { g_layout.sizeOff = off; break; }
+    }
+    if (g_layout.sizeOff < 0) {
+        NKH_LOGW("CUnzippedFile probe: could not find fileSize");
+        g_layout.contentOff = -1;
+        return;
+    }
+    g_layout.valid = true;
+    NKH_LOGW("CUnzippedFile layout: predicted offsets FAILED, using probed "
+             "fileContent=+0x%x fileSize=+0x%x",
+             g_layout.contentOff, g_layout.sizeOff);
+}
+
+// --- vanilla access -------------------------------------------------------
+bool openJet() {
+    if (!g_assetManager) return false;
+    if (g_jetAsset) return true;
+    g_jetAsset = AAssetManager_open(g_assetManager, "Assets/BTD5.jet",
+                                    AASSET_MODE_RANDOM);
+    if (!g_jetAsset) {
+        NKH_LOGW("could not open Assets/BTD5.jet");
+        return false;
+    }
+    auto* reader = new AAssetReader(g_jetAsset);
+    if (!g_jet.Open(reader, sig::JET_PASSWORD)) {
+        NKH_LOGW("BTD5.jet is not a parseable zip (is it a different container?)");
+        g_jet.Close();
+        return false;
+    }
+    NKH_LOGI("BTD5.jet: %zu entries", g_jet.GetEntries().size());
+    return true;
+}
+
+std::vector<std::uint8_t> readVanilla(const std::string& path) {
+    std::vector<std::uint8_t> out;
+    if (!g_jetAsset && !openJet()) return out;
+    if (!g_jet.HasEntry(path)) return out;
+    if (!g_jet.Read(path, out)) {
+        NKH_LOGW("failed to read vanilla asset %s", path.c_str());
+    }
+    return out;
+}
+
+// --- mod loading ----------------------------------------------------------
+void loadMods() {
+    if (g_modsLoaded) return;
+    g_modsLoaded = true;
+
+    if (g_modsDir.empty()) {
+        NKH_LOGI("no mods directory configured");
+        return;
+    }
+    std::error_code ec;
+    if (!std::filesystem::exists(g_modsDir, ec)) {
+        std::filesystem::create_directories(g_modsDir, ec);
+    }
+
+    // Collect (loadOrder, source) pairs first so the compatibility check can
+    // run before anything is added to the server.
+    std::vector<std::pair<assets::LoadOrder, std::shared_ptr<assets::ModArchive>>> loaded;
+    std::vector<std::shared_ptr<assets::ModAssetSource>> owned;
+
+    for (auto& entry : std::filesystem::directory_iterator(g_modsDir, ec)) {
+        if (!entry.is_regular_file()) continue;
+        auto ext = entry.path().extension().string();
+        for (auto& c : ext) c = (char)tolower((unsigned char)c);
+        if (ext != ".nkmod" && ext != ".zip" && ext != ".jet") continue;
+        try {
+            auto arch = std::make_shared<assets::ModArchive>();
+            if (!arch->OpenRead(entry.path())) continue;
+            loaded.push_back({arch->GetInfo().GetLoadOrder().value_or(assets::LoadOrder::ANY), arch});
+        } catch (const std::exception& ex) {
+            NKH_LOGE("mod load failed for %s: %s", entry.path().string().c_str(), ex.what());
+        }
+    }
+
+    int baseCount = 0;
+    for (auto& [order, arch] : loaded)
+        if (order == assets::LoadOrder::BASE) baseCount++;
+    if (baseCount > 1) {
+        NKH_LOGE("multiple mods request BASE load order; refusing to load them");
+        return;
+    }
+
+    static const assets::LoadOrder order[] = {assets::LoadOrder::BASE, assets::LoadOrder::FIRST,
+                                            assets::LoadOrder::ANY, assets::LoadOrder::LAST};
+    auto* server = assets::AssetServer::GetServer();
+    for (auto o : order) {
+        for (auto& [ord, arch] : loaded) {
+            if (ord != o) continue;
+            auto source = std::make_shared<assets::ModAssetSource>(arch, arch->GetInfo().GetName());
+            owned.push_back(source);
+            server->AddSource(source.get());
+            NKH_LOGI("loaded mod '%s' (%s)", arch->GetInfo().GetName().c_str(),
+                     arch->GetPath().string().c_str());
+        }
+    }
+
+    // Keep the sources alive for the process lifetime.
+    static std::vector<std::shared_ptr<assets::ModAssetSource>> keep = std::move(owned);
+
+    // Extension bootstrap: feed every custom document its (possibly mod-merged)
+    // bytes, then register the status flags.
+    bootstrapExtensions(server);
+}
+
+void bootstrapExtensions(assets::AssetServer* server) {
+    using namespace ext;
+    auto& em = ExtensionManager::get();
+
+    for (auto* ext : em.GetCustomDocuments()) {
+        auto asset = server->Serve(ext->GetTarget(), readVanilla(ext->GetTarget()));
+        if (!asset) continue;
+        ext->UseData(asset->GetData().data(), asset->GetData().size());
+    }
+
+    auto* statusFlags = dynamic_cast<FlagsExtension*>(em.GetByName("StatusFlags"));
+    if (!statusFlags) return;
+    auto* statusDefs = em.GetByName("StatusDefinitions");
+    for (auto& flag : statusFlags->GetFlags()) {
+        std::string path = "Assets/JSON/StatusDefinitions/" + flag + ".status";
+        auto asset = server->Serve(path, readVanilla(path));
+        if (asset && statusDefs)
+            statusDefs->UseData(asset->GetData().data(), asset->GetData().size());
+    }
+}
+
+// --- hooks ----------------------------------------------------------------
+using OpenFileFn = void* (*)(void* self, const std::string* path,
+                             const void* policy, int mode);
+OpenFileFn g_origOpenFile = nullptr;
+
+// CBaseFileIO::FileExists is a member function: (this, path, policy).
+using FileExistsFn = bool (*)(void* self, const std::string* path, const void* policy);
+FileExistsFn g_origFileExists = nullptr;
+
+// NOTE on `path`: the game's type is nfw::string, i.e.
+//   std::basic_string<char, std::char_traits<char>, newframework_allocator<char>>
+// (NKHook5/Util/NewFramework.h). The allocator is stateless, so it occupies no
+// storage and the object layout is byte-for-byte the libc++ basic_string layout
+// that our own std::string uses -- both sides are compiled against the NDK's
+// libc++ with the same ABI. Reading it through `const std::string&` is
+// therefore layout-safe; we never write through it.
+void* openFileHook(void* self, const std::string* path, const void* policy, int mode) {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    loadMods();
+
+    std::string p = path ? *path : "";
+    void* result = g_origOpenFile(self, path, policy, mode);
+
+    if (p.empty()) return result;
+
+    if (!result) {
+        // Not in vanilla: serve purely from mods (best effort; needs a
+        // constructed CUnzippedFile, see ANDROID_PORT.md).
+        return result;
+    }
+
+    if (!isCUnzippedFile(result)) return result;
+
+    auto vanilla = readVanilla(p);
+    if (!g_layout.valid) probeLayout(result, vanilla);
+    if (!g_layout.valid) return result;
+
+    // Hand the vanilla bytes to every extension that targets this file and is
+    // not a custom document (mirrors Windows CZipFile::LoadFrom).
+    if (!vanilla.empty()) {
+        for (auto* e : ext::ExtensionManager::get().GetByTarget(p))
+            if (!e->IsCustomDocument()) e->UseData(vanilla.data(), vanilla.size());
+    }
+
+    auto served = assets::AssetServer::GetServer()->Serve(p, vanilla);
+    if (!served) return result;
+
+    auto& data = served->GetData();
+    if (data.empty()) return result;
+
+    auto* obj = reinterpret_cast<std::uint8_t*>(result);
+    void* old = nullptr;
+    memcpy(&old, obj + g_layout.contentOff, sizeof(old));
+    void* copy = malloc(data.size());
+    if (!copy) return result;
+    memcpy(copy, data.data(), data.size());
+    if (old) free(old);
+    memcpy(obj + g_layout.contentOff, &copy, sizeof(copy));
+    std::uint32_t len = (std::uint32_t)data.size();
+    memcpy(obj + g_layout.sizeOff, &len, sizeof(len));
+
+    NKH_LOGD("served %s (%zu bytes, merged)", p.c_str(), data.size());
+    return result;
+}
+
+bool fileExistsHook(void* self, const std::string* path, const void* policy) {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    loadMods();
+    std::string p = path ? *path : "";
+    if (!p.empty() && assets::AssetServer::GetServer()->Has(p)) return true;
+    return g_origFileExists(self, path, policy);
+}
+
+} // namespace
+
+void configure(const std::string& modsDir, const std::string& dataDir,
+               AAssetManager* assetManager) {
+    g_modsDir = modsDir;
+    g_dataDir = dataDir;
+    g_assetManager = assetManager;
+    NKH_LOGI("configured: mods=%s data=%s", modsDir.c_str(), dataDir.c_str());
+}
+
+bool start() {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    if (g_started) return true;
+
+    if (!findLibNative(g_native)) {
+        NKH_LOGE("libnative.so not found in this process");
+        return false;
+    }
+    NKH_LOGI("libnative.so at %p (size %zu)", (void*)g_native.base, g_native.size);
+
+    if (!verifyLibNative(g_native)) {
+        NKH_LOGE("libnative.so is not the supported 4.8 build; refusing to hook");
+        return false;
+    }
+
+    // Open the game archive up front so the first asset request is fast.
+    openJet();
+
+    if (!hookRva(g_native.base, sig::CBaseFileIO_OpenFile,
+                 (void*)&openFileHook, (void**)&g_origOpenFile)) {
+        NKH_LOGE("failed to hook CBaseFileIO::OpenFile");
+        return false;
+    }
+    if (!hookRva(g_native.base, sig::CBaseFileIO_FileExists,
+                 (void*)&fileExistsHook, (void**)&g_origFileExists)) {
+        NKH_LOGW("failed to hook CBaseFileIO::FileExists (continuing)");
+    }
+
+    g_started = true;
+    NKH_LOGI("NKHook5 Android loader started");
+    return true;
+}
+
+bool started() { return g_started; }
+
+} // namespace nkhook

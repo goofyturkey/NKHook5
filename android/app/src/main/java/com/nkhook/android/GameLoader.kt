@@ -1,0 +1,177 @@
+package com.nkhook.android
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.system.Os
+import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Loads the installed game's unmodified libnative.so into this process and then
+ * starts the ported NKHook5 loader against it.
+ *
+ * This is the Geode trick: the game APK is never modified, so its pairip
+ * integrity check never sees a repack. We only borrow the native library and
+ * the assets.
+ */
+object GameLoader {
+    private const val TAG = "NKHook5Launcher"
+
+    /** @return true when libnative is loaded and the mod loader is hooked. */
+    fun prepare(context: Context, packageInfo: PackageInfo): Boolean {
+        val appInfo = packageInfo.applicationInfo ?: return false
+
+        // 1. Make the game's assets resolvable through our own AssetManager.
+        GamePackageUtils.addAssetsFromPackage(context.assets, packageInfo)
+
+        // 2. Load the game's native library (and its dependencies).
+        if (!loadGameNative(context, appInfo)) {
+            Log.e(TAG, "failed to load lib${Constants.GAME_LIB_NAME}.so")
+            return false
+        }
+
+        // 3. Only now that libnative is mapped can its PLT be rewritten.
+        try {
+            LauncherFix.setDataPaths(
+                "/data/data/${Constants.GAME_PACKAGE}",
+                context.filesDir.absolutePath
+            )
+            LauncherFix.performPatches()
+        } catch (e: UnsatisfiedLinkError) {
+            Log.w(TAG, "launcherfix unavailable", e)
+        }
+
+        // 4. Start the mod loader. NKHook's initializer loads libnkhook.so.
+        val modsDir = File(context.getExternalFilesDir(null), Constants.MODS_DIRNAME)
+        modsDir.mkdirs()
+        return try {
+            NKHook.configure(modsDir.absolutePath, context.filesDir.absolutePath, context.assets)
+            val ok = NKHook.start()
+            if (!ok) Log.e(TAG, "NKHook.start() refused the game build")
+            ok
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "libnkhook.so failed to link", e)
+            false
+        }
+    }
+
+    // --- native library loading --------------------------------------------
+
+    private fun loadGameNative(context: Context, appInfo: ApplicationInfo): Boolean {
+        val path = GamePackageUtils.getGameLibraryPath(appInfo, Constants.GAME_LIB_NAME)
+        return try {
+            loadLibraryPath(context, appInfo, Constants.GAME_LIB_NAME, path)
+        } catch (e: UnsatisfiedLinkError) {
+            // A different app's native dir may be outside our linker namespace.
+            Log.w(TAG, "direct load rejected (${e.message}); copying to cache")
+            val copy = copyToCache(context, appInfo, Constants.GAME_LIB_NAME, path)
+            System.load(copy)
+            true
+        }
+    }
+
+    /** Loads a library plus any DT_NEEDED siblings that ship in the game APK. */
+    private fun loadLibraryPath(
+        context: Context,
+        appInfo: ApplicationInfo,
+        name: String,
+        path: String
+    ) {
+        val needed = try {
+            neededLibraries(path)
+        } catch (e: Exception) {
+            Log.w(TAG, "could not read DT_NEEDED for $name", e)
+            emptyList()
+        }
+        for (dep in needed) {
+            if (dep == "libnative.so") continue
+            try {
+                val depPath = GamePackageUtils.getGameLibraryPath(appInfo, dep.removePrefix("lib").removeSuffix(".so"))
+                System.load(depPath)
+            } catch (e: UnsatisfiedLinkError) {
+                // Not present in the game APK; assume the system provides it.
+                Log.d(TAG, "dependency $dep not loaded: ${e.message}")
+            }
+        }
+        System.load(path)
+    }
+
+    private fun copyToCache(
+        context: Context,
+        appInfo: ApplicationInfo,
+        name: String,
+        path: String
+    ): String {
+        val out = File(context.cacheDir, "lib$name.so")
+        if (out.exists() && out.length() > 0) return out.absolutePath
+        if (path.contains("!/")) {
+            // Inside an APK/split: copy through the AssetManager's non-asset fd.
+            val abi = android.os.Build.SUPPORTED_ABIS[0]
+            context.assets.openNonAssetFd("lib/$abi/lib$name.so").use { fd ->
+                FileOutputStream(out).use { dst ->
+                    fd.createInputStream().use { src -> src.copyTo(dst) }
+                }
+            }
+        } else {
+            File(path).inputStream().use { src -> FileOutputStream(out).use { dst -> src.copyTo(dst) } }
+        }
+        return out.absolutePath
+    }
+
+    /** Minimal ELF64/ELF32 DT_NEEDED reader. */
+    private fun neededLibraries(path: String): List<String> {
+        val f = File(path)
+        if (!f.exists()) return emptyList()
+        val bytes = f.readBytes()
+        if (bytes.size < 64) return emptyList()
+        val is64 = bytes[4] == 2.toByte()
+        val le = ByteOrder.LITTLE_ENDIAN
+        fun u16(off: Int) = ByteBuffer.wrap(bytes, off, 2).order(le).short.toInt() and 0xFFFF
+        fun u32(off: Int) = ByteBuffer.wrap(bytes, off, 4).order(le).int.toLong() and 0xFFFFFFFFL
+        fun u64(off: Int) = ByteBuffer.wrap(bytes, off, 8).order(le).long
+
+        val (phOff, phentsize, phnum) = if (is64)
+            Triple(u64(0x20), u16(0x36), u16(0x38))
+        else
+            Triple(u32(0x1C), u16(0x2A), u16(0x2C))
+
+        var dynOff = 0L
+        for (i in 0 until phnum) {
+            val base = (phOff + i * phentsize).toInt()
+            val type = if (is64) u32(base + 0) else u32(base + 0)
+            if (type == 2L) { // PT_DYNAMIC
+                dynOff = if (is64) u64(base + 0x08) else u32(base + 0x08)
+                break
+            }
+        }
+        if (dynOff == 0L) return emptyList()
+
+        var strtab = 0L
+        val needed = mutableListOf<String>()
+        var off = dynOff
+        while (true) {
+            val tag = if (is64) u64(off.toInt()) else u32(off.toInt())
+            val val_ = if (is64) u64(off.toInt() + 8) else u32(off.toInt() + 4)
+            if (tag == 0L) break
+            if (tag == 11L) strtab = val_          // DT_STRTAB
+            if (tag == 1L) needed.add(val_.toString()) // DT_NEEDED (offset into strtab)
+            off += if (is64) 16 else 8
+        }
+        if (strtab == 0L || needed.isEmpty()) return emptyList()
+
+        // Resolve string offsets to names.
+        return needed.mapNotNull { so ->
+            val idx = so.toLongOrNull() ?: return@mapNotNull null
+            val start = strtab + idx
+            if (start >= bytes.size) return@mapNotNull null
+            val end = bytes.indexOf(0.toByte(), start.toInt()).let {
+                if (it < 0) bytes.size else it
+            }
+            String(bytes, start.toInt(), end - start.toInt())
+        }
+    }
+}

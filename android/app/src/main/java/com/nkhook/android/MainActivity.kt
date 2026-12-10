@@ -1,0 +1,137 @@
+package com.nkhook.android
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Typeface
+import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.ninjakiwi.MainActivity as GameActivity
+
+/**
+ * Launcher UI. Deliberately built from plain views rather than Compose so the
+ * app module has no extra dependencies and builds with a bare AGP install.
+ */
+class MainActivity : Activity() {
+
+    private lateinit var statusText: TextView
+    private lateinit var modList: LinearLayout
+    private lateinit var launchButton: Button
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val pad = dp(16)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        root.addView(TextView(this).apply {
+            text = "NKHook5 for Bloons TD 5"
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        root.addView(TextView(this).apply {
+            text = "Loads mods into an unmodified copy of the game."
+            textSize = 13f
+            setPadding(0, dp(4), 0, dp(12))
+        })
+
+        statusText = TextView(this).apply { textSize = 13f }
+        root.addView(statusText)
+
+        launchButton = Button(this).apply {
+            text = "Launch Bloons TD 5"
+            isEnabled = false
+            setOnClickListener { launch() }
+        }
+        root.addView(launchButton)
+
+        root.addView(TextView(this).apply {
+            text = "Mods"
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = "Drop .nkmod / .zip files in:\n${ModsRepository.modsDir(this@MainActivity)}"
+            textSize = 11f
+            setPadding(0, 0, 0, dp(8))
+        })
+
+        modList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply {
+            addView(modList)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        })
+
+        root.addView(Button(this).apply {
+            text = "Refresh"
+            setOnClickListener { refresh() }
+        })
+
+        setContentView(root)
+        refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
+        modList.removeAllViews()
+        val pm = packageManager
+        val installed = GamePackageUtils.isGameInstalled(pm)
+        val version = if (installed) {
+            val vc = GamePackageUtils.getGameVersionCode(pm)
+            val vn = GamePackageUtils.getGameVersionName(pm)
+            "$vn (code $vc)"
+        } else "not installed"
+
+        val supported = installed &&
+                GamePackageUtils.getGameVersionCode(pm) == Constants.SUPPORTED_VERSION_CODE
+
+        statusText.text = buildString {
+            append("Game: $version\n")
+            append(if (supported) "Supported build ✓"
+                   else "WARNING: NKHook5 targets ${Constants.SUPPORTED_VERSION_NAME} " +
+                        "(code ${Constants.SUPPORTED_VERSION_CODE})")
+        }
+        launchButton.isEnabled = installed
+
+        val mods = ModsRepository.listMods(this)
+        if (mods.isEmpty()) {
+            modList.addView(TextView(this).apply { text = "No mods found." })
+        }
+        for (m in mods) {
+            modList.addView(TextView(this).apply {
+                text = "${m.name}  v${m.version}\n  ${m.file.name}  [${m.loadOrder}]"
+                textSize = 13f
+                setPadding(0, dp(8), 0, dp(8))
+            })
+        }
+    }
+
+    private fun launch() {
+        try {
+            startActivity(Intent(this, GameActivity::class.java))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not launch: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun dp(v: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(),
+                                  resources.displayMetrics).toInt()
+}

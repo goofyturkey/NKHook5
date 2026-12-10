@@ -1,0 +1,31 @@
+#pragma once
+// loader.hpp -- the Android port of NKHook5's mod loader.
+//
+// Lifecycle (Geode-style rehost):
+//   1. The launcher loads the game's unmodified libnative.so.
+//   2. The launcher loads libnkhook.so and calls nkhookConfigure/start.
+//   3. start() resolves libnative's load bias, verifies the 4.8 build, then
+//      hooks CBaseFileIO::OpenFile / FileExists.
+//   4. The first asset request scans <modsDir>, builds the AssetServer source
+//      list, and from then on every request is merged through it.
+
+#include <android/asset_manager.h>
+
+#include <cstdint>
+#include <string>
+
+namespace nkhook {
+
+// Called from Java once libnative is loaded. `modsDir` is the directory the
+// launcher shows in its mod list; `assetManager` is the launcher's AssetManager
+// (already extended with the game APK's asset path).
+void configure(const std::string& modsDir, const std::string& dataDir,
+               AAssetManager* assetManager);
+
+// Resolve libnative and install hooks. Safe to call once.
+bool start();
+
+// True once start() has installed the hooks.
+bool started();
+
+} // namespace nkhook

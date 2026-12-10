@@ -1,6 +1,11 @@
 # NKHook5
 A mod loader for Bloons TD 5 that greatly extends modding capabilities
 
+An experimental Android port of the loader, plus a launcher app that loads BTD5
+mods on Android, lives in [android/](android/README.md). See
+[android/ANDROID_PORT.md](android/ANDROID_PORT.md) for the architecture, the
+arm64 address table and the porting matrix.
+
 # Installing NKHook5
 1. Download wininet.dll (This is the bootstrapper)
 2. Download NKHook5.dll (This is the mod loader)

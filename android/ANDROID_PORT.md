@@ -1,0 +1,297 @@
+# NKHook5 → Android port
+
+This directory is a port of the NKHook5 mod loader to Android, plus a launcher
+app that loads Bloons TD 5 mods with it.
+
+> **Status.** The project is a complete, buildable scaffold: the Geode-style
+> rehost, the native hook layer, the zip reader, the merge engine and the
+> `CBaseFileIO` hooks are implemented. Parts that depend on exact arm64 layouts
+> or on addresses that the decompilation database does not label are written
+> but **not verified on device** — they are marked `UNVERIFIED` below and in
+> `nkhook/signatures.hpp`. Nothing here has been run against a real device in
+> this environment (no Android SDK/NDK was available), so treat the first build
+> as a bring-up exercise and read the "On-device bring-up" section.
+
+---
+
+## 1. The launch strategy (Geode's)
+
+The official BTD5 APK is protected by Google Play Automatic Integrity
+Protection (`com.pairip.*`): a modified or re-signed APK refuses to run. So the
+loader cannot be shipped as a patched game APK.
+
+Geode solves the same problem for Geometry Dash with a **launcher that rehosts
+the game's native library inside its own process**:
+
+1. The launcher is a separate, unmodified app (`com.nkhook.android`).
+2. It reads the installed game's `libnative.so` straight out of the game APK
+   (`PackageManager` → `ApplicationInfo.nativeLibraryDir`, or the split APK) and
+   loads it with `System.load`. The game's code is never modified.
+3. It reflects the game APK's asset path into its own `AssetManager`
+   (`AssetManager.addAssetPath`), so `Assets/BTD5.jet` and the loose asset trees
+   resolve to the real game files.
+4. It loads a small `liblauncherfix.so` that rewrites the game library's PLT
+   relocations for `fopen`/`rename` so any hardcoded game-private path lands in
+   the launcher's data directory.
+5. It loads `libnkhook.so` — the ported loader — which hooks the game's file
+   layer and merges mod assets in.
+
+Because the launcher supplies its own Java shell (`com.ninjakiwi.MainActivity`)
+and its own `AssetManager`, the game's Java-side integrity expectations are met
+by the launcher, not by a modified game APK. **This is the approach the user
+asked for.**
+
+### Why not root / ptrace / Frida?
+
+The decompilation notes recommend attaching to a running process with
+Zygisk/Frida. That works, but it needs a rooted device and a running game, and
+it cannot present a clean Java shell. The Geode approach needs neither root nor
+a running game. A root/ptrace path is left as a future fallback (see §7).
+
+---
+
+## 2. Architecture
+
+```
+com.nkhook.android                      com.ninjakiwi
+├── MainActivity      (launcher UI)      └── MainActivity   (rehosted game)
+├── GameLoader         ── loads ───────────────► libnative.so
+├── GamePackageUtils   ── reflects ─────────────► game assets
+├── ModsRepository                           ◄── up-calls (storage, device, store)
+├── NKHook            (JNI)                    └── Stubs.kt (Store/License/Ads/…)
+└── LauncherFix       (JNI)
+
+libnative.so  (the real game, unmodified)
+libnkhook.so
+├── elf_util        find libnative, verify build id, RVA→addr, ADRP+ADD scan
+├── hook            Dobby wrapper
+├── loader          configure/start, mod scanning, the OpenFile/FileExists hooks
+├── zip/            ZipLib slice: store/deflate + ZipCrypto, streaming reader
+├── assets/         Asset, AssetSource, ModArchive, ModAssetSource, AssetServer
+├── extensions/     ExtensionManager, Flags, MergeIgnore, StatusDefinitions
+└── util/           Glob, MergedDocument
+liblauncherfix.so    PLT rewrite of fopen/rename
+```
+
+### The hook point
+
+The game reads every asset through
+`IFile *CBaseFileIO::OpenFile(const std::string&, const CFilePolicy&, eFileOpenMode)`
+(RVA `0x75934c`). For assets packed in `BTD5.jet` the returned object is a
+`CUnzippedFile` (`fileContent` + `fileSize`). The hook:
+
+1. calls the original to get the vanilla object;
+2. reads the vanilla bytes from `BTD5.jet` itself (streaming, through the
+   reflected `AssetManager`);
+3. asks `AssetServer` for the merged asset (vanilla + mods, JSON merged with
+   `MergedDocument`);
+4. replaces `fileContent`/`fileSize` in place and returns the object.
+
+This is exactly what the Windows `CZipFile::LoadFrom` patch does; hooking
+`OpenFile` instead lets one hook cover every code path and avoids needing the
+unlabelled `C_ZipArchive::LoadFrom`.
+
+### Hook-point alternatives
+
+The Windows tree actually serves assets in **`CZipFile::LoadFrom`** (`_LoadFrom`);
+its `CBaseFileIO::OpenFile` patch only calls `LoadFrom` for side effects and then
+returns the original `CFile` (see `NKHook5/Patches/CBaseFileIO/OpenFile.cpp`). Two
+other candidates exist on Android and are worth trying if the `OpenFile`
+approach does not take:
+
+| hook | argument | notes |
+|---|---|---|
+| `CBaseFileIO::OpenFile` `0x75934c` | `IFile*` return | **implemented.** One hook covers all paths. |
+| `C_ZipArchive::Init` `0x8843a8` | archive path | labelled, but `Init` only opens the archive; the entry read is elsewhere. |
+| `AAssetManager_open` / `AAsset_read` | asset path | the Android-specific path btd5_nx intercepts. Would need a rebuilt zip, not per-entry merges. |
+
+`C_ZipArchive::LoadFrom` itself is **unlabelled** in the decomp database, so it
+cannot be hooked without a disassembly pass on the reference binary.
+
+---
+
+## 3. Address table (Android 4.8, arm64-v8a `libnative.so`)
+
+Reference binary — **verify before using**:
+
+| field | value |
+|---|---|
+| package | `com.ninjakiwi.bloonstd5` |
+| version | 4.8, versionCode `1022593` |
+| size | 12,016,952 |
+| sha256 | `1bcd20a71877ab25c0a05f0bebfd0ed6addd27c224c2f4b012865f58eb98230a` |
+| build id | `b77ff25b0b85415b` |
+| NDK | r25b (clang 14.0.6), static libc++ |
+
+Source: `btd5-Decomp` → `btd5/symbols/android-4.8/{functions,vtables,typeinfo}.csv`.
+
+| RVA | symbol | state |
+|---|---|---|
+| `0x75934c` | `CBaseFileIO::OpenFile` | labelled |
+| `0x75967c` | `CBaseFileIO::FileExists` (candidate) | **UNVERIFIED** |
+| `0x758b10` / `0x75a730` | `CBaseFileIO` ctor / dtor | labelled |
+| `0x759ae0` / `0x759c48` / `0x759f58` | `FileDelete` / `FileCopy` / `FileRename` | labelled |
+| `0x77d670` / `0x77d998` / `0x77ea28` | `CFile` ctor / `Open` / `ReadBytes` | labelled |
+| `0x77f904` / `0x77ff64` | `DroidFileIO` ctor / `GetFreeDiskSpace` | labelled |
+| `0x8843a8` | `C_ZipArchive::Init` | labelled |
+| `0xb36de0` / `0x8853e0` | `CUnzippedFile` vtable / dtor | labelled |
+| `0xb01440` / `0x384488` | `CBloonsTD5Game` vtable / dtor | labelled |
+| `0xb2cbf0` / `0xb2fb78` / `0xb2fc80` | `CBaseFileIO` / `CFile` / `DroidFileIO` vtables | labelled |
+| `0x4713a8` / `0x4713f0` | `Economy::AddCash` / `SpendCash` | labelled |
+| `0x799920` | `CEventManager::Dispatch` | labelled |
+| `0x5c54cc` | `CGameScreen::ProcessGame` | labelled |
+| `0x401858` / `0x402278` | bloon popped / leaked | labelled |
+| `0x43ed64` / `0x441010` | tower placed / upgraded | labelled |
+
+`CBaseFileIO::FileExists` is **not** in the database. The candidate is the first
+unlabelled function after `OpenFile` (`0x75967c`, 296 bytes, before
+`FileDelete` at `0x759ae0`). If the `FileExists` hook misbehaves, set
+`NKHOOK_SKIP_FILEEXISTS` in `loader.cpp` or correct the RVA.
+
+`nfw::string` is `std::basic_string<char, char_traits<char>,
+newframework_allocator<char>>` (`NKHook5/Util/NewFramework.h`). The allocator
+is stateless, so it occupies no storage and the layout is identical to the
+`std::string` our own code is compiled with — both sides use the NDK's libc++.
+The hooks therefore read game strings through `const std::string&`; this is
+layout-safe and is never written through.
+
+`BTD5.jet` password: `Q%_{6#Px]]` (`Common/Files/JetFile.h`). **Unverified for
+4.8** — the decomp notes say the password is a string in the library but do not
+record it. If `BTD5.jet` fails to parse or every entry reports a CRC mismatch,
+this is the first thing to check.
+
+---
+
+## 4. Porting matrix — the 35 Windows patches
+
+Scope requested: **everything**. This is the full inventory from
+`NKHook5/Patches/PatchManager.cpp` and its Android status.
+
+| Windows patch | Android plan | status |
+|---|---|---|
+| `CApp::Init_Debugger_Patch` | not needed (no WinMain debugger check) | dropped |
+| `CApplyStatusEffectTask::Fire` | hook `0x…` (unlabelled) | TODO |
+| `CBaseFileIO::FileExists` | `0x75967c` (candidate) | **done, UNVERIFIED** |
+| `CBaseFileIO::OpenFile` | `0x75934c` | **done** |
+| `CBasePositionableObject::Constructor` | commented out upstream | n/a |
+| `CBloon::Update` | unlabelled | TODO |
+| `CBloonFactory::Constructor` | unlabelled | TODO |
+| `CBloonsBaseScreen::Init` | unlabelled | TODO |
+| `CBloonsTD5Game::Constructor` | hook the ctor near `0x384488` | TODO (address) |
+| `CBloonsTD5Game::LoadAssets` | extension bootstrap in `loader.cpp` | **done (partial)** |
+| `CCollectableTask::Clone` / `Update` | unlabelled | TODO |
+| `CDGSplashScreen::Init` | unlabelled | TODO |
+| `CEffectTask::FireAt` / `ReadTask_Patch` | unlabelled | TODO |
+| `CFlagStringConvertor::*` (3) | unlabelled | TODO |
+| `CPlayerProfileV1::InternalLoad` | unlabelled | TODO |
+| `CProjectile::Clone` / `Update` | unlabelled | TODO |
+| `CSettingsScreen::InitLayout` | unlabelled | TODO |
+| `CTextureManager::GetSpriteInfoPtr` | unlabelled | TODO |
+| `CTowerFactory::Constructor` / `GetTowerName` | unlabelled | TODO |
+| `CWeapon::Fire` | unlabelled | TODO |
+| `CWeaponFactory::Constructor` / `ParseTask` | unlabelled | TODO |
+| `CZipFile::LoadFrom` | folded into the `OpenFile` hook | **done** |
+| `C_GameSFXManager::Play` | unlabelled | TODO |
+| `GLRenderLayer::Draw` | commented out upstream | n/a |
+| `OpenGL::Swapbuffers` | unlabelled | TODO |
+| `Screens::GetScreenForParadigm` | unlabelled | TODO |
+| `Unknown::CrtMalloc` / `WinMain` / `GetDeltaLock60FPS` | Windows runtime | dropped |
+
+The gameplay addresses that *are* labelled (cash, events, bloon pop/leak,
+tower place/upgrade) are in `signatures.hpp`; wiring them is mechanical once the
+core pipeline is verified on device.
+
+---
+
+## 5. Build
+
+Requires JDK 17, the Android SDK (platform 34, build-tools 34.0.0), NDK
+`26.3.11579224` and CMake `3.22.1`. `./gradlew` is included.
+
+```bash
+cd android
+./gradlew :app:assembleDebug
+# -> android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The native build fetches `nlohmann/json` (v3.11.3) and `Dobby` (pinned commit)
+with CMake `FetchContent`, so the first build needs network access to
+`github.com`.
+
+CI does the same on every push: `.github/workflows/android.yml` uploads the APK
+as an artifact.
+
+## 6. Run
+
+1. Install the **unmodified** BTD5 4.8 from Google Play (`com.ninjakiwi.bloonstd5`).
+2. Install `app-debug.apk` (the launcher).
+3. Push mods into the launcher's mod dir:
+
+   ```bash
+   adb push MyMod.nkmod /sdcard/Android/data/com.nkhook.android/files/Mods/
+   ```
+
+   A mod is a `.zip`/`.nkmod` with `modinfo.json` at the root and asset entries
+   under `Assets/<Bin>/…` — the same format the Windows loader and DevKit use.
+4. Open the **NKHook5** app (not the normal game icon) and tap *Launch Bloons TD 5*.
+
+Logs: `adb logcat -s NKHook5 NKHook5Launcher`.
+
+## 7. On-device bring-up
+
+Order of likelihood for first-run failure:
+
+1. **BTD5.jet password / container.** If `zip: no EOCD found` or every entry
+   fails, the 4.8 archive is not a plain ZipCrypto zip. Extract the real
+   password string from `libnative.so` and check whether the container has a
+   header before the first local file header.
+2. **`CUnzippedFile` layout.** The Windows class layout is known exactly
+   (`NKHook5/Classes/CUnzippedFile.h`, with `static_assert`s):
+
+   ```
+   x86   0x00 vptr | 0x04 fileContent | 0x08 FileReadResult (0x10)
+         0x18 fileSize | 0x1C nfw::string filePath            sizeof 0x38
+   ```
+
+   Widening to AArch64 (8-byte pointers/`size_t`, libc++ `std::string`, empty
+   `IFile` base) predicts `fileContent = 0x08`, `fileSize = 0x30`,
+   `filePath = 0x38`, `sizeof ≈ 0x50`. `probeLayout()` tries those first and
+   logs `predicted arm64 offsets confirmed`; if it logs `predicted offsets
+   FAILED` it fell back to scanning the object for a pointer to the vanilla
+   bytes paired with a `u32` equal to their length. Either way the chosen
+   offsets are logged, so a wrong guess is visible immediately.
+3. **`FileExists` RVA.** If the game ignores a mod that only *adds* files, the
+   candidate `0x75967c` is wrong.
+4. **Java up-calls.** `libnative` may `FindClass` a shell class this port does
+   not provide, or call a method with a different signature. `adb logcat` will
+   show `NoSuchMethodError`. Add the class/method to `com/ninjakiwi/Stubs.kt`.
+5. **`libnative.so` dependencies.** `GameLoader` parses `DT_NEEDED` and loads
+   siblings from the game APK; if a dependency lives outside it, add a copy
+   step.
+6. **pairip / integrity.** If the native library itself enforces integrity
+   (rather than the Java shell), the rehost will fail. The fallback is a root
+   path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
+   there. The hook layer is identical; only the loader's entry point changes.
+
+## 8. Fidelity notes / known simplifications
+
+- `ServeXML` does not port `ReflectedDocument`; XML mods are passed through
+  rather than reflected. JSON merging is complete.
+- `StatusDefinitionsExt` is a stand-in: the class does not exist in the
+  NKHook5 tree, so `LoadAssets.cpp`'s status-flag bootstrap is approximated.
+- Mod *new* files (not present in `BTD5.jet`) are not served yet: the hook only
+  rewrites an existing vanilla `CUnzippedFile`. Serving a brand-new file needs
+  the `CUnzippedFile` constructor, which the database does not label. Two ways
+  forward, in order of preference:
+  1. Find the constructor by scanning `libnative.so` for an `ADRP`+`ADD` pair
+     that materialises `base + 0xb36de0` (the `CUnzippedFile` vtable) — a
+     constructor stores its vtable into `this`. `elf_util.hpp` already exposes
+     `findVtableReference()` for exactly this; the missing piece is recovering
+     the enclosing function's entry point from the instruction pair.
+  2. If the constructor cannot be recovered, fabricate the object: `calloc` a
+     buffer of the predicted size, store `base + 0xb36de0` in slot 0, and fill
+     `fileContent`/`fileSize` at the offsets from §7.2. This works only if the
+     game's destructor `free`s `fileContent` and does not touch the
+     `nfw::string filePath` — verify on device before relying on it.
+- The Windows tree is itself incomplete (`StatusDefinitionsExt` missing, several
+  patches commented out); this port mirrors its intent, not its bugs.
