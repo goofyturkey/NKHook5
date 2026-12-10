@@ -109,6 +109,28 @@ jobs:
             exit 1
           fi
 
+      # The log viewer behind the run page is sign-in gated, and the artifact
+      # blobs are not always retrievable, so report what was actually produced
+      # as an annotation on the commit.
+      - name: Verify the APK
+        if: always()
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          apk="$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1 || true)"
+          if [ -z "$apk" ]; then
+            echo "::notice title=No APK::assembleDebug did not produce an APK"
+            exit 0
+          fi
+          echo "APK: $apk ($(du -h "$apk" | cut -f1))"
+          unzip -l "$apk" | grep -E "lib/|classes|AndroidManifest|resources.arsc" || true
+          "$sdk_root/build-tools/34.0.0/aapt" dump badging "$apk" 2>/dev/null \
+            | grep -E "^package|native-code|sdkVersion|targetSdkVersion" || true
+          echo "--- build.log tail ---"
+          tail -25 build.log || true
+          libs="$(unzip -l "$apk" | grep -E 'lib/' | awk '{print $4}' | tr '\n' ' ')"
+          echo "::notice title=Built APK::$libs| $(basename "$apk")"
+
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
