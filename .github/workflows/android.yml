@@ -78,11 +78,26 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
           status=$?
           if [ "$status" -ne 0 ]; then
-            # Surface the tail of the log as a job annotation so the failure is
-            # readable from the API, not only from the (sign-in gated) log view.
-            echo "::error title=Gradle build failed (exit $status)::$(tail -n 150 build.log | tr '\n' ' ')"
+            # Surface the useful part of the log as a job annotation: the log
+            # itself is only visible through the sign-in gated log viewer.
+            diag=$(
+              {
+                grep -A 18 "What went wrong" build.log | head -24
+                grep -E "^e: |error: |Unresolved reference |> Task .*FAILED|Execution failed for task|Caused by:|Could not (resolve|find|get)" build.log | head -24
+              } | head -40
+            )
+            echo "$diag"
+            echo "::error title=Gradle build failed::$(echo "$diag" | tr '\n' ' ' | cut -c1-3500)"
             exit 1
           fi
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: android/build.log
+          if-no-files-found: ignore
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
