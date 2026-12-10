@@ -105,7 +105,7 @@ jobs:
               } | head -40
             )
             echo "$diag"
-            echo "::error title=Gradle build failed::$(echo "$diag" | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=Gradle build failed::$(echo "$diag" | tr '\n' ' ' | cut -c1-20000)"
             exit 1
           fi
 

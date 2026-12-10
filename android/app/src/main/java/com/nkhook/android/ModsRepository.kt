@@ -20,7 +20,8 @@ object ModsRepository {
     fun listMods(context: Context): List<Mod> {
         val dir = modsDir(context)
         val out = mutableListOf<Mod>()
-        for (f in dir.listFiles()?.sortedBy { it.name.lowercase() } ?: emptyArray()) {
+        val files = dir.listFiles()?.sortedBy { it.name.lowercase() } ?: emptyList()
+        for (f in files) {
             if (!f.isFile) continue
             val ext = f.extension.lowercase()
             if (ext != "nkmod" && ext != "zip" && ext != "jet") continue

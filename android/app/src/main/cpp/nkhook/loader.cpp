@@ -30,10 +30,13 @@ class AAssetReader : public zip::Reader {
 public:
     explicit AAssetReader(AAsset* a) : asset_(a) {}
     bool Read(std::uint64_t offset, void* dst, std::size_t len) override {
-        if (AAsset_seek64(asset_, (off_t)offset, SEEK_SET) < 0) return false;
+        // AAsset_seek / AAsset_getLength rather than the *64 variants: the
+        // latter are API 24+, and these are available everywhere. off_t is
+        // 64-bit in an arm64 build, which is all this app targets.
+        if (AAsset_seek(asset_, (off_t)offset, SEEK_SET) < 0) return false;
         return AAsset_read(asset_, dst, len) == (int)len;
     }
-    std::uint64_t Size() override { return (std::uint64_t)AAsset_getLength64(asset_); }
+    std::uint64_t Size() override { return (std::uint64_t)AAsset_getLength(asset_); }
 };
 
 namespace {

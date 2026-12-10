@@ -27,10 +27,10 @@ object GameLoader {
         // 1. Make the game's assets resolvable. Without this the loader cannot
         //    reach Assets/BTD5.jet at all.
         val assetManager = GamePackageUtils.gameAssetManager(context, packageInfo)
-            ?: run {
-                Log.e(TAG, "could not obtain the game's AssetManager")
-                return false
-            }
+        if (assetManager == null) {
+            Log.e(TAG, "could not obtain the game's AssetManager")
+            return false
+        }
 
         // 2. Load the game's native library (and its dependencies).
         if (!loadGameNative(context, appInfo)) {
@@ -69,6 +69,7 @@ object GameLoader {
         val path = GamePackageUtils.getGameLibraryPath(appInfo, Constants.GAME_LIB_NAME)
         return try {
             loadLibraryPath(context, appInfo, Constants.GAME_LIB_NAME, path)
+            true
         } catch (e: UnsatisfiedLinkError) {
             // A different app's native dir may be outside our linker namespace.
             Log.w(TAG, "direct load rejected (${e.message}); copying to cache")
