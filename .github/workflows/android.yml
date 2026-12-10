@@ -75,8 +75,26 @@ jobs:
         run: |
           set +e
           set -o pipefail
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
-          status=$?
+
+          # Maven Central rate-limits shared CI runners with HTTP 429. Retry
+          # with a backoff; Gradle keeps whatever it resolved on the earlier
+          # attempts, so each retry gets further.
+          status=1
+          for attempt in 1 2 3 4; do
+            echo "=== Gradle attempt $attempt ==="
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+            status=$?
+            if [ "$status" -eq 0 ]; then
+              break
+            fi
+            if grep -q "Too Many Requests\|status code 429" build.log; then
+              echo "Maven Central rate-limited this run; waiting 45s before retrying"
+              sleep 45
+              continue
+            fi
+            break
+          done
+
           if [ "$status" -ne 0 ]; then
             # Surface the useful part of the log as a job annotation: the log
             # itself is only visible through the sign-in gated log viewer.
