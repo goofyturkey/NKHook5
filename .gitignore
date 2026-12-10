@@ -29,6 +29,10 @@ cmake-build-debug/
 cmake-build-release/
 
 # Android port
+#
+# The root *.cmake rule above is for the Win32 build's generated module files;
+# re-include the Android port's CMake patch script, which must be committed.
+!android/app/src/main/cpp/cmake/*.cmake
 android/.gradle/
 android/local.properties
 android/app/.cxx/
