@@ -76,20 +76,24 @@ jobs:
           set +e
           set -o pipefail
 
-          # Maven Central rate-limits shared CI runners with HTTP 429. Retry
+          # Maven Central rate-limits shared CI runners with HTTP 429, and a
+          # whole window can be limited rather than a single request. Retry
           # with a backoff; Gradle keeps whatever it resolved on the earlier
-          # attempts, so each retry gets further.
+          # attempts, so each retry gets further. Any resolution failure is
+          # treated as retryable -- a 429 can also surface as a bare
+          # "Could not GET"/"Could not resolve" once Gradle gives up on a
+          # repository.
           status=1
-          for attempt in 1 2 3 4; do
+          for attempt in 1 2 3 4 5 6; do
             echo "=== Gradle attempt $attempt ==="
             ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
             status=$?
             if [ "$status" -eq 0 ]; then
               break
             fi
-            if grep -q "Too Many Requests\|status code 429" build.log; then
-              echo "Maven Central rate-limited this run; waiting 45s before retrying"
-              sleep 45
+            if grep -q "Too Many Requests\|status code 429\|Could not resolve\|Could not GET\|Could not HEAD" build.log; then
+              echo "dependency resolution failed (attempt $attempt); waiting 60s before retrying"
+              sleep 60
               continue
             fi
             break
