@@ -72,7 +72,17 @@ jobs:
           cat local.properties
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            # Surface the tail of the log as a job annotation so the failure is
+            # readable from the API, not only from the (sign-in gated) log view.
+            echo "::error title=Gradle build failed (exit $status)::$(tail -n 150 build.log | tr '\n' ' ')"
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
