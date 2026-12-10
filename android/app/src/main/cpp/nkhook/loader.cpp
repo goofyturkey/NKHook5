@@ -8,6 +8,7 @@
 #include "assets/AssetServer.hpp"
 #include "assets/ModAssetSource.hpp"
 #include "extensions/Extensions.hpp"
+#include "patches/PatchManager.hpp"
 #include "zip/minizip.hpp"
 
 #include <android/asset_manager.h>
@@ -396,11 +397,17 @@ bool start() {
         NKH_LOGW("failed to hook CBaseFileIO::FileExists (continuing)");
     }
 
+    // The patch layer (factory singletons + flag registration) is independent
+    // of the file hooks; a failure there must not stop asset loading.
+    patches::PatchManager::ApplyAll();
+
     g_started = true;
     NKH_LOGI("NKHook5 Android loader started");
     return true;
 }
 
 bool started() { return g_started; }
+
+std::uintptr_t nativeBase() { return g_native.base; }
 
 } // namespace nkhook

@@ -3,14 +3,16 @@
 This directory is a port of the NKHook5 mod loader to Android, plus a launcher
 app that loads Bloons TD 5 mods with it.
 
-> **Status.** The project is a complete, buildable scaffold: the Geode-style
-> rehost, the native hook layer, the zip reader, the merge engine and the
-> `CBaseFileIO` hooks are implemented. Parts that depend on exact arm64 layouts
-> or on addresses that the decompilation database does not label are written
-> but **not verified on device** — they are marked `UNVERIFIED` below and in
-> `nkhook/signatures.hpp`. Nothing here has been run against a real device in
-> this environment (no Android SDK/NDK was available), so treat the first build
-> as a bring-up exercise and read the "On-device bring-up" section.
+> **Status.** The project builds: CI produces `app-debug.apk` with
+> `libnkhook.so`, `libdobby.so` and `liblauncherfix.so` (see §5). The Geode-style
+> rehost, the native hook layer, the zip reader, the merge engine, the
+> `CBaseFileIO` hooks and the first tranche of the Windows patch inventory are
+> implemented. Parts that depend on exact arm64 layouts or on addresses that the
+> decompilation database does not label are written but **not verified on
+> device** — they are marked `UNVERIFIED` below and in `nkhook/signatures.hpp`.
+> Nothing here has been run against a real device in this environment (no
+> Android SDK/NDK was available), so treat the first run as a bring-up exercise
+> and read the "On-device bring-up" section.
 
 ---
 
@@ -175,27 +177,50 @@ Scope requested: **everything**. This is the full inventory from
 | `CBaseFileIO::OpenFile` | `0x75934c` | **done** |
 | `CBasePositionableObject::Constructor` | commented out upstream | n/a |
 | `CBloon::Update` | unlabelled | TODO |
-| `CBloonFactory::Constructor` | unlabelled | TODO |
+| `CBloonFactory::Constructor` | `0x38b75c` (UNVERIFIED, shared with the base ctor) | **done** |
 | `CBloonsBaseScreen::Init` | unlabelled | TODO |
 | `CBloonsTD5Game::Constructor` | hook the ctor near `0x384488` | TODO (address) |
 | `CBloonsTD5Game::LoadAssets` | extension bootstrap in `loader.cpp` | **done (partial)** |
 | `CCollectableTask::Clone` / `Update` | unlabelled | TODO |
 | `CDGSplashScreen::Init` | unlabelled | TODO |
 | `CEffectTask::FireAt` / `ReadTask_Patch` | unlabelled | TODO |
-| `CFlagStringConvertor::*` (3) | unlabelled | TODO |
+| `CFlagStringConvertor::LoadCategory` / `StringToFlag` | `0x37c92c` / `0x379d78` (flag-tables.md) | **done** |
+| `CFlagStringConvertor::FlagToString` | unlabelled | TODO |
 | `CPlayerProfileV1::InternalLoad` | unlabelled | TODO |
 | `CProjectile::Clone` / `Update` | unlabelled | TODO |
 | `CSettingsScreen::InitLayout` | unlabelled | TODO |
 | `CTextureManager::GetSpriteInfoPtr` | unlabelled | TODO |
-| `CTowerFactory::Constructor` / `GetTowerName` | unlabelled | TODO |
+| `CTowerFactory::Constructor` | `0x3d2e30` | **done** |
+| `CTowerFactory::GetTowerName` | unlabelled | TODO |
 | `CWeapon::Fire` | unlabelled | TODO |
-| `CWeaponFactory::Constructor` / `ParseTask` | unlabelled | TODO |
+| `CWeaponFactory::Constructor` | `0x387eb0` | **done** |
+| `CWeaponFactory::ParseTask` | unlabelled; needs task class layouts | TODO |
 | `CZipFile::LoadFrom` | folded into the `OpenFile` hook | **done** |
 | `C_GameSFXManager::Play` | unlabelled | TODO |
 | `GLRenderLayer::Draw` | commented out upstream | n/a |
 | `OpenGL::Swapbuffers` | unlabelled | TODO |
 | `Screens::GetScreenForParadigm` | unlabelled | TODO |
 | `Unknown::CrtMalloc` / `WinMain` / `GetDeltaLock60FPS` | Windows runtime | dropped |
+
+### The patch layer
+
+`nkhook/patches/` mirrors `NKHook5/Patches/`:
+
+- `IPatch.hpp` -- name + `Apply()`; the hook itself comes from `nkhook/hook.hpp`.
+- `PatchManager.cpp` -- `ApplyAll()`, in upstream order, logging each result.
+- `FactorySingletons.cpp` -- records the three factory instances.
+- `FlagRegistration.cpp` -- injects mod flag names into the game's name tables.
+- `util/FlagManager.{hpp,cpp}` -- the ported `NKHook5/Util/FlagManager`.
+
+A patch whose RVA is still `0` in `signatures.hpp` is skipped with a log line,
+so enabling a newly reverse-engineered target is a one-line change and a bad
+address cannot be hooked by accident. Setting an RVA back to `0` is the kill
+switch for a patch that misbehaves on device.
+
+`CBaseFileIO::OpenFile`, `CBaseFileIO::FileExists`, `CZipFile::LoadFrom` and
+`CBloonsTD5Game::LoadAssets` are not in the patch list: they are folded into
+`nkhook/loader.cpp`, because they need the archive reader and the merge engine
+rather than a bare hook.
 
 The gameplay addresses that *are* labelled (cash, events, bloon pop/leak,
 tower place/upgrade) are in `signatures.hpp`; wiring them is mechanical once the
@@ -238,7 +263,14 @@ Every replacement is verified and the configure fails if a template stops
 matching, so a Dobby update cannot silently reintroduce a breakage.
 
 CI does the same on every push: `.github/workflows/android.yml` uploads the APK
-as an artifact.
+as an artifact and posts a `::notice` annotation listing the packaged `lib/`
+entries and the `aapt` package/version/native-code lines, so a green run is
+verifiable without opening the sign-in gated log viewer.
+
+`app-debug.apk` contains `lib/arm64-v8a/libnkhook.so`, `libdobby.so` and
+`liblauncherfix.so`. `libdobby.so` is Dobby's own `SHARED` target, which its
+CMakeLists adds alongside `dobby_static` (the one `libnkhook.so` links); it is
+unused but harmless.
 
 ## 6. Run
 

@@ -71,6 +71,34 @@ inline constexpr std::uintptr_t VTABLE_DroidFileIO = 0xb2fc80;
 inline constexpr std::uintptr_t TYPEINFO_CBaseFileIO = 0xb2cc30;
 inline constexpr std::uintptr_t TYPEINFO_DroidFileIO = 0xb2fcc0;
 
+// --- factories (manual.csv / flag-tables.md, Android 4.8) ----------------
+// CBloonFactory::CBloonFactory. UNVERIFIED: functions.csv labels the same
+// address as CFlagStringConvertor::CFlagStringConvertor, because the bloon
+// factory's constructor is (or tails into) the base one. flag-tables.md names
+// it CBloonFactory::CBloonFactory explicitly.
+inline constexpr std::uintptr_t CBloonFactory_CCTOR = 0x38b75c;
+// CTowerFactory::CTowerFactory
+inline constexpr std::uintptr_t CTowerFactory_CCTOR = 0x3d2e30;
+// CWeaponFactory::CWeaponFactory
+inline constexpr std::uintptr_t CWeaponFactory_CCTOR = 0x387eb0;
+
+// --- CFlagStringConvertor (flag-tables.md, Android 4.8) -------------------
+// Windows "LoadCategory": registers one category's name list.
+inline constexpr std::uintptr_t CFlagStringConvertor_RegisterCategory = 0x37c92c;
+// Windows "StringToFlag": name -> flag.
+inline constexpr std::uintptr_t CFlagStringConvertor_Lookup = 0x379d78;
+// Windows "FlagToString": flag -> name. No labelled counterpart in the symbol
+// database yet, so the patch is not registered.
+inline constexpr std::uintptr_t CFlagStringConvertor_FlagToString = 0;
+
+// --- other patch targets (manual.csv) -------------------------------------
+// CTextureManager::GetSpriteInfoPtr -- needs the SSpriteInfo/CTexture layout.
+inline constexpr std::uintptr_t CTextureManager_GetSpriteInfoPtr = 0x84f148;
+// CPlayerProfileV1::InternalLoad -- needs the CPlayerProfileV1 layout.
+inline constexpr std::uintptr_t CPlayerProfileV1_InternalLoad = 0x47dbf0;
+// C_GameSFXManager::Play -- needs the C_GameSFXManager layout.
+inline constexpr std::uintptr_t C_GameSFXManager_Play = 0x4337fc;
+
 // --- gameplay hook points (gameplay.csv, Android 4.8) ---------------------
 inline constexpr std::uintptr_t Economy_AddCash = 0x4713a8;
 inline constexpr std::uintptr_t Economy_SpendCash = 0x4713f0;

@@ -62,12 +62,16 @@ add_library(nkhook SHARED
     nkhook/zip/minizip.cpp
     nkhook/util/Glob.cpp
     nkhook/util/MergedDocument.cpp
+    nkhook/util/FlagManager.cpp
     nkhook/extensions/Extensions.cpp
     nkhook/assets/Asset.cpp
     nkhook/assets/ModInfo.cpp
     nkhook/assets/ModArchive.cpp
     nkhook/assets/ModAssetSource.cpp
     nkhook/assets/AssetServer.cpp
+    nkhook/patches/PatchManager.cpp
+    nkhook/patches/FactorySingletons.cpp
+    nkhook/patches/FlagRegistration.cpp
 )
 
 target_include_directories(nkhook PRIVATE

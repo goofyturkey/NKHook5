@@ -28,4 +28,8 @@ bool start();
 // True once start() has installed the hooks.
 bool started();
 
+// Load bias of the game's libnative.so, or 0 if it has not been resolved yet.
+// The patch layer turns these into absolute addresses with it.
+std::uintptr_t nativeBase();
+
 } // namespace nkhook
