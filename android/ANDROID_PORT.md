@@ -218,19 +218,19 @@ The native build fetches `nlohmann/json` (v3.11.3) and `Dobby` (pinned commit)
 with CMake `FetchContent`, so the first build needs network access to
 `github.com`.
 
-Dobby is patched as it is fetched (`cmake/patch-dobby-closure-bridge.cmake`).
-Its `closure_bridge_arm64.asm` addresses the bridge handler with Mach-O
-`@PAGE`/`@PAGEOFF` relocations, which clang's ELF path rejects outright:
+Dobby is patched as it is fetched (`cmake/patch-dobby.cmake`, run from
+`CMakeLists.txt` right after `FetchContent_MakeAvailable`). Its master branch
+does not build against a current NDK/LLVM unchanged; four independent fixes:
 
-```
-error: invalid symbol kind for ADRP relocation
-error: invalid fixup for add (uimm12) instruction
-```
+| file | problem | fix |
+|---|---|---|
+| `closure_bridge_arm64.asm` | addresses the handler with Mach-O `@PAGE`/`@PAGEOFF`, which clang's ELF path rejects (`invalid symbol kind for ADRP relocation`) | `bl cdecl(common_closure_bridge_handler)` |
+| `common/os_arch_features.h` | `make_memory_readable` calls `OSMemory`, but `platform.h` (which declares it) is in an include cycle with this header, so the declaration is not reliably visible | call `mprotect` directly |
+| `…/Linux/ProcessRuntime.cc` | `a.start` / `b.start` — `MemRange::start` is a method | `a.start()` / `b.start()` |
+| `…/Linux/ProcessRuntime.cc`, `elf/dobby_symbol_resolver.cc` | `module.load_address` — the `RuntimeModule` field is called `base` | `.base` |
 
-The patch replaces the `adrp` + `add` + `blr` sequence with a direct
-`bl cdecl(common_closure_bridge_handler)` — the equivalent of what Dobby's
-x86-64 bridge does with `call`. The script fails the configure if the template
-ever changes shape and the `@PAGE` text is still there.
+Every replacement is verified and the configure fails if a template stops
+matching, so a Dobby update cannot silently reintroduce a breakage.
 
 CI does the same on every push: `.github/workflows/android.yml` uploads the APK
 as an artifact.
