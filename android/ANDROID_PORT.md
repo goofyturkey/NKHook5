@@ -218,6 +218,20 @@ The native build fetches `nlohmann/json` (v3.11.3) and `Dobby` (pinned commit)
 with CMake `FetchContent`, so the first build needs network access to
 `github.com`.
 
+Dobby is patched as it is fetched (`cmake/patch-dobby-closure-bridge.cmake`).
+Its `closure_bridge_arm64.asm` addresses the bridge handler with Mach-O
+`@PAGE`/`@PAGEOFF` relocations, which clang's ELF path rejects outright:
+
+```
+error: invalid symbol kind for ADRP relocation
+error: invalid fixup for add (uimm12) instruction
+```
+
+The patch replaces the `adrp` + `add` + `blr` sequence with a direct
+`bl cdecl(common_closure_bridge_handler)` — the equivalent of what Dobby's
+x86-64 bridge does with `call`. The script fails the configure if the template
+ever changes shape and the `@PAGE` text is still there.
+
 CI does the same on every push: `.github/workflows/android.yml` uploads the APK
 as an artifact.
 

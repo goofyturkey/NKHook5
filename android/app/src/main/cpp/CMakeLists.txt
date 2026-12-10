@@ -32,6 +32,26 @@ set(DOBBY_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
 set(DOBBY_BUILD_TEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(dobby)
 
+# Dobby's ARM64 closure bridge is broken out of the box on ELF: its template
+# uses Mach-O @PAGE/@PAGEOFF relocations, which clang rejects with
+# "invalid symbol kind for ADRP relocation". Patch it now, before anything
+# compiles -- the .asm is a compile-time input, so doing it after
+# add_subdirectory (which is what MakeAvailable does) is early enough.
+FetchContent_GetProperties(dobby)
+if(NOT dobby_SOURCE_DIR)
+    message(FATAL_ERROR "FetchContent did not report a source dir for Dobby")
+endif()
+execute_process(
+    COMMAND ${CMAKE_COMMAND}
+            -DASM_FILE=${dobby_SOURCE_DIR}/source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-dobby-closure-bridge.cmake
+    RESULT_VARIABLE nkhook_dobby_patch_result
+)
+if(NOT nkhook_dobby_patch_result EQUAL 0)
+    message(FATAL_ERROR
+            "Patching Dobby's ARM64 closure bridge failed (exit ${nkhook_dobby_patch_result})")
+endif()
+
 # --- libnkhook -------------------------------------------------------------
 add_library(nkhook SHARED
     nkhook/main.cpp
