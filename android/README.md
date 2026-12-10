@@ -12,7 +12,7 @@ a launcher app that loads BTD5 mods with it.
 
 - JDK 17
 - Android SDK: platform 34, build-tools 34.0.0
-- NDK `26.3.11579224`, CMake `3.22.1`
+- NDK `26.3.11579264`, CMake `3.22.1`
 - The **unmodified** Bloons TD 5 4.8 (`com.ninjakiwi.bloonstd5`) installed from
   Google Play
 

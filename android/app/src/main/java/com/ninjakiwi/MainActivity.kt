@@ -64,11 +64,17 @@ class MainActivity : Activity() {
 
         // Load libnative and start the mod loader before any surface exists:
         // the engine starts reading assets during nativeLoad.
-        val pkgInfo = packageManager.getPackageInfo(
-            com.nkhook.android.Constants.GAME_PACKAGE, 0
-        )
-        if (!com.nkhook.android.GameLoader.prepare(this, pkgInfo)) {
-            Log.e("NKHook5", "game/mod loader initialisation failed")
+        try {
+            val pkgInfo = packageManager.getPackageInfo(
+                com.nkhook.android.Constants.GAME_PACKAGE, 0
+            )
+            if (!com.nkhook.android.GameLoader.prepare(this, pkgInfo)) {
+                Log.e("NKHook5", "game/mod loader initialisation failed")
+                finish()
+                return
+            }
+        } catch (e: Exception) {
+            Log.e("NKHook5", "could not prepare the game", e)
             finish()
             return
         }

@@ -37,7 +37,7 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "NKHook5 for Bloons TD 5"
             textSize = 22f
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
             text = "Loads mods into an unmodified copy of the game."
@@ -58,7 +58,7 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "Mods"
             textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setPadding(0, dp(16), 0, dp(4))
         })
         root.addView(TextView(this).apply {

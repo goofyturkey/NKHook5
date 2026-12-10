@@ -206,7 +206,7 @@ core pipeline is verified on device.
 ## 5. Build
 
 Requires JDK 17, the Android SDK (platform 34, build-tools 34.0.0), NDK
-`26.3.11579224` and CMake `3.22.1`. `./gradlew` is included.
+`26.3.11579264` and CMake `3.22.1`. `./gradlew` is included.
 
 ```bash
 cd android

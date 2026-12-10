@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.nkhook.android"
     compileSdk = 34
-    ndkVersion = "26.3.11579224"
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.nkhook.android"

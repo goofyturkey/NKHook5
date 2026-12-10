@@ -17,6 +17,7 @@
 #include <cstring>
 #include <filesystem>
 #include <sys/mman.h>
+#include <unistd.h>
 #include <mutex>
 #include <vector>
 
@@ -88,9 +89,15 @@ bool isCUnzippedFile(const void* p) {
 // Is `p` readable for `len` bytes? Cheap guard against wild pointers.
 bool readable(const void* p, std::size_t len) {
     if (!p || len == 0) return false;
-    // Probe the first and last byte; good enough to reject obvious garbage.
-    // msync reports ENOMEM for an unmapped range without dereferencing it.
-    return msync(reinterpret_cast<void*>(const_cast<void*>(p)), len, MS_ASYNC) == 0;
+    // msync reports EINVAL for a non-page-aligned address and ENOMEM for a
+    // range that is not fully mapped -- so round the start down to a page
+    // boundary and include the head offset in the length.
+    static const std::uintptr_t pageSize =
+        static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
+    std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(p);
+    std::uintptr_t page = addr & ~(pageSize - 1);
+    std::size_t span = static_cast<std::size_t>(addr - page) + len;
+    return msync(reinterpret_cast<void*>(page), span, MS_ASYNC) == 0;
 }
 
 // Does `off` look like the fileContent/fileSize pair for this object?

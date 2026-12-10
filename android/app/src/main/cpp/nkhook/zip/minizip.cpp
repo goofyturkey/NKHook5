@@ -53,7 +53,11 @@ struct ZipCrypto {
 bool inflateRaw(const std::uint8_t* src, std::size_t srcLen,
                 std::uint8_t* dst, std::size_t dstLen) {
     z_stream zs{};
-    if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return false;
+    // Call inflateInit2_ directly: `inflateInit2` is only a macro in zlib.h, so
+    // the library exports no symbol by that name.
+    if (inflateInit2_(&zs, -MAX_WBITS, ZLIB_VERSION,
+                     (int)sizeof(z_stream)) != Z_OK)
+        return false;
     zs.next_in = const_cast<std::uint8_t*>(src);
     zs.avail_in = (uInt)srcLen;
     zs.next_out = dst;

@@ -3,7 +3,6 @@ package com.nkhook.android
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import android.system.Os
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -25,8 +24,13 @@ object GameLoader {
     fun prepare(context: Context, packageInfo: PackageInfo): Boolean {
         val appInfo = packageInfo.applicationInfo ?: return false
 
-        // 1. Make the game's assets resolvable through our own AssetManager.
-        GamePackageUtils.addAssetsFromPackage(context.assets, packageInfo)
+        // 1. Make the game's assets resolvable. Without this the loader cannot
+        //    reach Assets/BTD5.jet at all.
+        val assetManager = GamePackageUtils.gameAssetManager(context, packageInfo)
+            ?: run {
+                Log.e(TAG, "could not obtain the game's AssetManager")
+                return false
+            }
 
         // 2. Load the game's native library (and its dependencies).
         if (!loadGameNative(context, appInfo)) {
@@ -49,7 +53,7 @@ object GameLoader {
         val modsDir = File(context.getExternalFilesDir(null), Constants.MODS_DIRNAME)
         modsDir.mkdirs()
         return try {
-            NKHook.configure(modsDir.absolutePath, context.filesDir.absolutePath, context.assets)
+            NKHook.configure(modsDir.absolutePath, context.filesDir.absolutePath, assetManager)
             val ok = NKHook.start()
             if (!ok) Log.e(TAG, "NKHook.start() refused the game build")
             ok
@@ -108,18 +112,34 @@ object GameLoader {
     ): String {
         val out = File(context.cacheDir, "lib$name.so")
         if (out.exists() && out.length() > 0) return out.absolutePath
-        if (path.contains("!/")) {
-            // Inside an APK/split: copy through the AssetManager's non-asset fd.
-            val abi = android.os.Build.SUPPORTED_ABIS[0]
-            context.assets.openNonAssetFd("lib/$abi/lib$name.so").use { fd ->
-                FileOutputStream(out).use { dst ->
-                    fd.createInputStream().use { src -> src.copyTo(dst) }
-                }
+        // Normal case: the package manager extracted the library to disk.
+        if (!path.contains("!/") && File(path).exists()) {
+            File(path).inputStream().use { src ->
+                FileOutputStream(out).use { dst -> src.copyTo(dst) }
             }
-        } else {
-            File(path).inputStream().use { src -> FileOutputStream(out).use { dst -> src.copyTo(dst) } }
+            return out.absolutePath
         }
-        return out.absolutePath
+
+        // extractNativeLibs=false: the library is still inside an APK/split.
+        // Pull the entry out with ZipFile rather than the hidden
+        // AssetManager.openNonAssetFd, which is not in the public SDK.
+        val abi = android.os.Build.SUPPORTED_ABIS[0]
+        val entry = "lib/$abi/lib$name.so"
+        val apks = (appInfo.splitSourceDirs?.toList() ?: emptyList()) + appInfo.sourceDir
+        for (apk in apks) {
+            try {
+                java.util.zip.ZipFile(apk).use { zip ->
+                    val e = zip.getEntry(entry) ?: return@use
+                    zip.getInputStream(e).use { src ->
+                        FileOutputStream(out).use { dst -> src.copyTo(dst) }
+                    }
+                    return out.absolutePath
+                }
+            } catch (_: Exception) {
+                // Not in this APK; try the next one.
+            }
+        }
+        throw UnsatisfiedLinkError("could not extract $entry from the game APK")
     }
 
     /** Minimal ELF64/ELF32 DT_NEEDED reader. */
@@ -142,8 +162,7 @@ object GameLoader {
         var dynOff = 0L
         for (i in 0 until phnum) {
             val base = (phOff + i * phentsize).toInt()
-            val type = if (is64) u32(base + 0) else u32(base + 0)
-            if (type == 2L) { // PT_DYNAMIC
+            if (u32(base) == 2L) { // PT_DYNAMIC
                 dynOff = if (is64) u64(base + 0x08) else u32(base + 0x08)
                 break
             }
@@ -168,9 +187,8 @@ object GameLoader {
             val idx = so.toLongOrNull() ?: return@mapNotNull null
             val start = strtab + idx
             if (start >= bytes.size) return@mapNotNull null
-            val end = bytes.indexOf(0.toByte(), start.toInt()).let {
-                if (it < 0) bytes.size else it
-            }
+            var end = start.toInt()
+            while (end < bytes.size && bytes[end] != 0.toByte()) end++
             String(bytes, start.toInt(), end - start.toInt())
         }
     }

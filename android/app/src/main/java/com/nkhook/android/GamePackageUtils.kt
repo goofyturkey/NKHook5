@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.os.Build
 import android.util.Log
@@ -16,20 +17,20 @@ import android.util.Log
 object GamePackageUtils {
     private const val TAG = "NKHook5Launcher"
 
-    fun isGameInstalled(pm: android.content.pm.PackageManager): Boolean = try {
+    fun isGameInstalled(pm: PackageManager): Boolean = try {
         pm.getPackageInfo(Constants.GAME_PACKAGE, 0)
         true
-    } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+    } catch (e: PackageManager.NameNotFoundException) {
         false
     }
 
-    fun getGameVersionCode(pm: android.content.pm.PackageManager): Long {
+    fun getGameVersionCode(pm: PackageManager): Long {
         val info = pm.getPackageInfo(Constants.GAME_PACKAGE, 0)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
         else @Suppress("DEPRECATION") info.versionCode.toLong()
     }
 
-    fun getGameVersionName(pm: android.content.pm.PackageManager): String =
+    fun getGameVersionName(pm: PackageManager): String =
         pm.getPackageInfo(Constants.GAME_PACKAGE, 0).versionName ?: "?"
 
     /** Absolute path of lib<name>.so inside the game's APK / native lib dir. */
@@ -50,23 +51,45 @@ object GamePackageUtils {
         appInfo.nativeLibraryDir
 
     /**
-     * Reflect AssetManager.addAssetPath so the game's own assets resolve in this
-     * process. addAssetPath is hidden but it is the documented escape hatch.
+     * An [AssetManager] that resolves the game's assets.
+     *
+     * Preferred route is public API: a Context for the game package, whose
+     * AssetManager already knows about the base APK and every split. If that
+     * fails we fall back to extending our own AssetManager with the game APK's
+     * path, which is what Geode's launcher does.
      */
-    @SuppressLint("DiscouragedPrivateApi", "PrivateApi")
-    fun addAssetsFromPackage(assetManager: AssetManager, packageInfo: PackageInfo) {
+    fun gameAssetManager(context: Context, packageInfo: PackageInfo): AssetManager? {
         try {
-            val method = assetManager.javaClass.getDeclaredMethod(
-                "addAssetPath", String::class.java
-            )
-            method.isAccessible = true
-            method.invoke(assetManager, packageInfo.applicationInfo?.sourceDir)
+            val game = context.createPackageContext(Constants.GAME_PACKAGE, 0)
+            Log.i(TAG, "game assets resolved via createPackageContext")
+            return game.assets
+        } catch (e: Exception) {
+            Log.w(TAG, "createPackageContext failed (${e.message}); " +
+                      "falling back to addAssetPath")
+        }
+
+        return try {
+            val am = context.assets
+            addAssetPath(am, packageInfo.applicationInfo?.sourceDir)
             packageInfo.applicationInfo?.splitSourceDirs?.forEach {
-                method.invoke(assetManager, it)
+                addAssetPath(am, it)
             }
             Log.i(TAG, "game assets reflected from ${packageInfo.applicationInfo?.sourceDir}")
+            am
         } catch (e: Exception) {
             Log.e(TAG, "failed to reflect game assets", e)
+            null
         }
+    }
+
+    /** Reflect the hidden AssetManager.addAssetPath; tolerated if blocked. */
+    @SuppressLint("DiscouragedPrivateApi", "PrivateApi")
+    private fun addAssetPath(assetManager: AssetManager, path: String?) {
+        if (path.isNullOrEmpty()) return
+        val method = assetManager.javaClass.getDeclaredMethod(
+            "addAssetPath", String::class.java
+        )
+        method.isAccessible = true
+        method.invoke(assetManager, path)
     }
 }

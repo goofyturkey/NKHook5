@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main", "arena/**"]
   pull_request:
   workflow_dispatch:
 
@@ -20,16 +20,35 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v2
+      # Google removed the legacy 'tools' package from the SDK catalog, so an
+      # action that still asks for it (setup-android v2/v3/v4.0.1 default to
+      # 'tools platform-tools') dies with "Failed to find package 'tools'".
+      # v4 drops 'tools' from its defaults; we also pin the package list so the
+      # installed set does not drift with whatever the action defaults to next.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          accept-android-sdk-licenses: 'yes'
 
       - name: Install Android SDK components
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager \
+          yes | sdkmanager \
             "platforms;android-34" \
             "build-tools;34.0.0" \
-            "ndk;26.3.11579224" \
+            "ndk;26.3.11579264" \
             "cmake;3.22.1"
+
+      # AGP finds the SDK through ANDROID_SDK_ROOT / ANDROID_HOME, but write
+      # local.properties explicitly so a runner image without those variables
+      # still resolves instead of failing deep inside the build.
+      - name: Point Gradle at the Android SDK
+        run: |
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -z "$sdk" ] || [ ! -d "$sdk" ]; then
+            echo "Android SDK not found (ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT ANDROID_HOME=$ANDROID_HOME)" >&2
+            exit 1
+          fi
+          echo "sdk.dir=$sdk" > local.properties
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
