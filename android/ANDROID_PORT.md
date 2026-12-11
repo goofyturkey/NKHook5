@@ -285,6 +285,11 @@ unused but harmless.
    A mod is a `.nkh` with `modinfo.json` at the root and asset entries under
    `Assets/<Bin>/…` — the same layout the Windows loader and DevKit produce.
    `.nkh` is a plain zip; the extension is what the launcher filters on.
+
+   The reader is separator-agnostic: the DevKit's `ZipBase::WriteEntry` stores
+   entry names with `\` (it rewrites `/`), because on Windows `fs::path::operator/`
+   also yields a backslash, while the Android asset server looks up `/`. Both
+   resolve (see `nkhook/zip/minizip.cpp`).
 4. Open the **NKHook5** app (not the normal game icon) and tap *Launch Bloons TD 5*.
 
 Logs: `adb logcat -s NKHook5 NKHook5Launcher`.

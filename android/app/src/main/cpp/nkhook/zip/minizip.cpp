@@ -145,6 +145,14 @@ bool Archive::Open(Reader* reader, std::string password) {
         std::vector<std::uint8_t> nameBuf(nameLen);
         if (!ReadAt(p + 46, nameBuf.data(), nameLen)) break;
         e.name.assign(reinterpret_cast<const char*>(nameBuf.data()), nameLen);
+        // Entry names are matched verbatim by HasEntry/Read, and the asset
+        // server always builds `Assets/<Bin>/...` with forward slashes. The
+        // Windows DevKit's ZipBase::WriteEntry does
+        //   std::replace(entry.begin(), entry.end(), '/', '\\')
+        // (Common/Files/ZipBase.cpp) because on Windows fs::path::operator/ also
+        // yields a backslash -- so a .nkh built by it stores `Assets\JSON\...`.
+        // Normalise to '/' so both separators resolve.
+        std::replace(e.name.begin(), e.name.end(), '\\', '/');
         entries_[e.name] = e;
         p += 46 + nameLen + extraLen + commentLen;
     }
