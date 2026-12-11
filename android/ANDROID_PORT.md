@@ -274,14 +274,12 @@ as an artifact and posts a `::notice` annotation listing the packaged `lib/`
 entries and the `aapt` package/version/native-code lines, so a green run is
 verifiable without opening the sign-in gated log viewer.
 
-`app-debug.apk` contains `lib/<abi>/libnkhook.so` and `liblauncherfix.so` for
-**both** `arm64-v8a` and `armeabi-v7a`, plus `lib/arm64-v8a/libdobby.so` (Dobby's
-own `SHARED` target, added alongside the `dobby_static` that `libnkhook.so`
-links; it is unused but harmless).
+`app-debug.apk` contains `lib/<abi>/libnkhook.so`, `liblauncherfix.so` and
+`libdobby.so` for **both** `arm64-v8a` and `armeabi-v7a`. (`libdobby.so` is
+Dobby's own `SHARED` target, packaged alongside the `dobby_static` that
+`libnkhook.so` actually links; it is unused but harmless.)
 
-The APK being universal does not by itself mean mods work on both ABIs — see §3
-and §7.7. Both ABIs are now hooked; the 32-bit build pins a different, older
-Dobby (see §7.7) and therefore ships no `libdobby.so`.
+Both ABIs are hooked. They pin different Dobby commits — see §3 and §7.7.
 
 ## 6. Run
 
@@ -369,19 +367,13 @@ Mach-O/ELF-ARM64 only). `CMakeLists.txt` selects on `ANDROID_ABI`; the arm64
 branch is unchanged. The pin has to be a full clone, not `GIT_SHALLOW` — that
 commit is not the tip of any branch, so a shallow fetch cannot resolve it.
 
-Two ARM32-specific adjustments are needed, both in the v7a branch:
-
-* `external/logging/logging/logging.h` defines `Logger::Shared()` in the header
-  without `inline`. Every Dobby source that includes it emits a strong
-  definition, which a static archive tolerates but a link does not —
-  `libnkhook.so` dies with `duplicate symbol: Logger::Shared()`.
-  `cpp/cmake/patch-dobby-arm32.cmake` marks it `inline` (the `gLogger` it
-  returns is already an inline variable).
-* Dobby's own `SHARED` target still fails to link for ARM32 (same duplicate),
-  so it is kept out of `all` with `EXCLUDE_FROM_ALL`. `libnkhook.so` links
-  `dobby_static`, which is all that is required.
-
-The v7a build therefore ships no `libdobby.so`, unlike arm64.
+One ARM32-specific source patch is needed: `external/logging/logging/logging.h`
+defines `Logger::Shared()` in the header without `inline`, so every Dobby source
+that includes it emits a strong definition. A static archive tolerates that, but
+a link does not — `libnkhook.so` dies with
+`duplicate symbol: Logger::Shared()`. `cpp/cmake/patch-dobby-arm32.cmake` marks
+the function `inline` (the `gLogger` it returns is already an inline variable),
+which fixes `libnkhook.so` and Dobby's own `SHARED` target alike.
 
 **(b) The address table.** `btd5-Decomp` recovered arm64 only, so the v7a table
 is derived by matching the v7a binary against the arm64 one. All three signals

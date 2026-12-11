@@ -26,8 +26,9 @@ FetchContent_MakeAvailable(nlohmann_json)
 # refactor (jmpews/Dobby a588a0df35) deleted source/MemoryAllocator/CodeBuffer/
 # and migrated arm64/x64, leaving core/assembler/assembler-arm.h and the ARM
 # relocation/trampoline sources on the old API. So 32-bit builds pin the last
-# pre-refactor commit, which still has the complete ARM32 path. It needs no
-# source patches (the @PAGE closure-bridge fixups only affect arm64).
+# pre-refactor commit, which still has the complete ARM32 path. None of the
+# arm64 source patches apply (the @PAGE closure-bridge fixups only affect
+# arm64); it needs one of its own, below.
 if(ANDROID_ABI STREQUAL "armeabi-v7a")
     # No GIT_SHALLOW: this commit is not the tip of any branch, so a shallow
     # clone cannot resolve it.
@@ -62,14 +63,6 @@ if(ANDROID_ABI STREQUAL "armeabi-v7a")
                 "Patching Dobby (ARM32) failed (exit ${nkhook_dobby_arm32_patch_result})")
     endif()
 
-    # Dobby's own SHARED target does not link for ARM32: `Logger::Shared()` is
-    # defined (non-inline) in external/logging/logging/logging.h, which several
-    # of its sources include, so the link sees it more than once. dobby_static
-    # is an archive and is unaffected, and that is all libnkhook.so links --
-    # so keep the shared target out of `all` instead of patching Dobby's
-    # logging header. (The arm64 build links its shared target fine and still
-    # ships libdobby.so.)
-    set_target_properties(dobby PROPERTIES EXCLUDE_FROM_ALL TRUE)
 else()
 
 # Dobby -- ARM64 inline hooking (replaces PolyHook2/Zydis, which are x86-only).
