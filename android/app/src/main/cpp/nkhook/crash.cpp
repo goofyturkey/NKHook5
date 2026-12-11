@@ -7,15 +7,17 @@
 //   * the signal and the faulting address (siginfo->si_addr),
 //   * the program counter and link register, both absolute and as offsets into
 //     whichever loaded module they fall in (so `libnative.so + 0x1234` is
-//     directly comparable with the address table in signatures.hpp),
-//   * a backtrace, likewise resolved against the module map.
+//     directly comparable with the address table in signatures.hpp).
 //
 // Everything here is async-signal-safe: write(2) and dladdr(3) only. The
 // handler then restores the default disposition and re-raises, so the process
 // still dies the way Android expects (the tombstone is still produced).
+//
+// No backtrace: bionic only declares backtrace()/backtrace_symbols() from
+// API 30, and __ANDROID_API__ is the *build* level (minSdk 24), so calling it
+// would compile out everywhere. The PC/LR pair already names the crash site.
 
 #include <dlfcn.h>
-#include <execinfo.h>
 #include <signal.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -31,8 +33,12 @@ namespace {
 // Describe one address as `module + 0xoff` (or a bare pointer when it is not
 // inside any loaded module).
 void describe(char* out, std::size_t outLen, std::uintptr_t addr) {
+    if (!addr) {
+        std::snprintf(out, outLen, "null");
+        return;
+    }
     Dl_info info;
-    if (addr && dladdr(reinterpret_cast<void*>(addr), &info) && info.dli_fname) {
+    if (dladdr(reinterpret_cast<void*>(addr), &info) && info.dli_fname) {
         const char* base = std::strrchr(info.dli_fname, '/');
         base = base ? base + 1 : info.dli_fname;
         std::snprintf(out, outLen, "%s+0x%lx", base,
@@ -83,18 +89,6 @@ void handler(int sig, siginfo_t* si, void* rawUc) {
                   name, reinterpret_cast<void*>(fault), pcDesc, lrDesc,
                   reinterpret_cast<void*>(sp));
     nkhook::crash_log(line);
-
-    // Backtrace. backtrace() is not strictly async-signal-safe but is safe
-    // enough here: we are already dying and the allocator is not in play.
-    void* frames[32];
-    int n = backtrace(frames, 32);
-    for (int i = 0; i < n; ++i) {
-        char desc[160];
-        describe(desc, sizeof(desc),
-                 reinterpret_cast<std::uintptr_t>(frames[i]));
-        std::snprintf(line, sizeof(line), "    #%02d %s", i, desc);
-        nkhook::crash_log(line);
-    }
     nkhook::crash_log("=== end crash report ===");
 
     // Restore the default action and re-raise so Android still logs a
