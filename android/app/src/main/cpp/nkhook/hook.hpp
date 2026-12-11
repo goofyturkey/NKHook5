@@ -3,9 +3,9 @@
 //
 // PolyHook2/Zydis in the Windows loader only understands x86. Dobby is the
 // closest drop-in: it overwrites the target prologue and gives back a
-// trampoline for the original. Only the 64-bit build links the real Dobby --
-// on armeabi-v7a this resolves to the stub in cpp/dobby_armv7/, which always
-// refuses, and start() never calls it anyway (see signatures.hpp).
+// trampoline for the original. Both ABIs link Dobby (different commits, see
+// CMakeLists.txt); the ARM32 build needs patch-dobby-arm32.cmake to get its
+// logging header to link.
 
 #include <cstdint>
 

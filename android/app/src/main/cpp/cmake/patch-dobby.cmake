@@ -19,7 +19,7 @@
 #    anywhere in Dobby (it was folded into CpuRegister.h) and is not needed.
 #
 #    Note registers-arm.h makes the same mistake, and its ARM32 sources are
-#    otherwise unbuildable (see cpp/dobby_armv7/dobby.h). Dobby is therefore
+#    otherwise unbuildable. Dobby is therefore
 #    only fetched for 64-bit and this script never sees the ARM path.
 
 if(NOT DOBBY_SOURCE_DIR)
