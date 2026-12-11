@@ -182,7 +182,7 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) nativeGainedAudioFocus() else nativeLostAudioFocus()
+        if (hasFocus) nativeGainedAudioFocus() else nativeLostAudioFocus(false)
     }
 
     // ---- up-calls the engine makes into com.ninjakiwi.MainActivity ---------
