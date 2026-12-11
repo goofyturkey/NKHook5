@@ -134,6 +134,20 @@ class MainActivity : Activity() {
             }
         })
 
+        root.addView(Button(this).apply {
+            text = "Save Java trace to Downloads"
+            setOnClickListener {
+                val ok = LogViewer.saveToDownloads(
+                    this@MainActivity, JavaTrace.file(this@MainActivity)
+                )
+                Toast.makeText(
+                    this@MainActivity,
+                    if (ok) "Trace saved to Downloads" else "Could not save the trace",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        })
+
         root.addView(TextView(this).apply {
             text = "Log file: ${GameLoader.logFile(this@MainActivity).absolutePath}\n" +
                    "Open it with View log (long-press the text to copy), or save a\n" +
