@@ -17,6 +17,8 @@
 # 4. RuntimeModule has no load_address member; the field is called base.
 # 5. code-patch-tool-posix.cc includes core/arch/Cpu.h, which does not exist
 #    anywhere in Dobby (it was folded into CpuRegister.h) and is not needed.
+#    registers-arm.h makes the same mistake, and that one IS compiled -- but
+#    only for a 32-bit build, so it went unnoticed until armeabi-v7a was added.
 
 if(NOT DOBBY_SOURCE_DIR)
     message(FATAL_ERROR "patch-dobby: DOBBY_SOURCE_DIR is not set")
@@ -85,3 +87,16 @@ nkhook_patch("${ELF_RESOLVER}" ".load_address" ".base" "load_address -> base")
 #--- 5. stale include of a header Dobby no longer ships -------------------
 set(CODE_PATCH_TOOL "${DOBBY_SOURCE_DIR}/source/Backend/UserMode/ExecMemory/code-patch-tool-posix.cc")
 nkhook_patch("${CODE_PATCH_TOOL}" "#include \"core/arch/Cpu.h\"\n" "" "stale core/arch/Cpu.h include")
+
+#--- 6. ARM32 registers include the same nonexistent header -----------------
+# arm64's registers-arm64.h includes core/arch/CpuRegister.h; the ARM header
+# still names the old Cpu.h, so a 32-bit build fails before compiling anything.
+set(ARM_REGISTERS "${DOBBY_SOURCE_DIR}/source/core/arch/arm/registers-arm.h")
+nkhook_patch("${ARM_REGISTERS}"
+    "#include \"core/arch/Cpu.h\""
+    "#include \"core/arch/CpuRegister.h\""
+    "ARM32 registers Cpu.h -> CpuRegister.h")
+file(READ "${ARM_REGISTERS}" arm_registers_after)
+if(arm_registers_after MATCHES "core/arch/Cpu\\.h")
+    message(FATAL_ERROR "patch-dobby: ${ARM_REGISTERS} still includes core/arch/Cpu.h")
+endif()
