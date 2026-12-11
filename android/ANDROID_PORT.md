@@ -410,6 +410,16 @@ Mach-O/ELF-ARM64 only). `CMakeLists.txt` selects on `ANDROID_ABI`; the arm64
 branch is unchanged. The pin has to be a full clone, not `GIT_SHALLOW` — that
 commit is not the tip of any branch, so a shallow fetch cannot resolve it.
 
+ARM32 has one further requirement that is easy to get wrong: **the hook
+addresses must carry the Thumb bit**. Dobby decides Thumb vs ARM from bit 0 of
+the address it is handed, and the whole v7a `libnative.so` is Thumb-2. An even
+address makes it relocate the prologue as ARM instructions and plant an ARM
+branch, which faults the first time the game calls the hooked function. Every
+RVA in the v7a table is an even code address, so `nkhook::hookRva` sets bit 0
+on `__arm__` before calling `DobbyHook` (which strips it back out). Without
+that, the loader installs seven broken hooks and the game dies on the first
+asset request — with or without mods.
+
 One ARM32-specific source patch is needed: `external/logging/logging/logging.h`
 defines `Logger::Shared()` in the header without `inline`, so every Dobby source
 that includes it emits a strong definition. A static archive tolerates that, but

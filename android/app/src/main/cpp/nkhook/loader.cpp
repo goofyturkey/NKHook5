@@ -344,8 +344,12 @@ using OpenFileFn = void* (*)(void* self, const std::string* path,
                              const void* policy, int mode);
 OpenFileFn g_origOpenFile = nullptr;
 
-// CBaseFileIO::FileExists is a member function: (this, path, policy).
-using FileExistsFn = bool (*)(void* self, const std::string* path, const void* policy);
+// CBaseFileIO::FileExists is a member function. The Windows declaration is
+// (this, path, policy), but the ARM32 build also reads a fourth argument
+// register (r3), so the hook forwards all four rather than declaring the
+// argument list exactly.
+using FileExistsFn = bool (*)(void* self, const std::string* path,
+                              const void* policy, void* extra);
 FileExistsFn g_origFileExists = nullptr;
 
 // NOTE on `path`: the game's type is nfw::string, i.e.
@@ -404,12 +408,13 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
     return result;
 }
 
-bool fileExistsHook(void* self, const std::string* path, const void* policy) {
+bool fileExistsHook(void* self, const std::string* path, const void* policy,
+                    void* extra) {
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
     loadMods();
     std::string p = path ? *path : "";
     if (!p.empty() && assets::AssetServer::GetServer()->Has(p)) return true;
-    return g_origFileExists(self, path, policy);
+    return g_origFileExists(self, path, policy, extra);
 }
 
 } // namespace

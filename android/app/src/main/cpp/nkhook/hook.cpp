@@ -22,7 +22,16 @@ bool hook(std::uintptr_t address, void* replacement, void** original) {
 }
 
 bool hookRva(std::uintptr_t base, std::uintptr_t rva, void* replacement, void** original) {
-    return hook(base + rva, replacement, original);
+    std::uintptr_t address = base + rva;
+#if defined(__arm__) && !defined(__aarch64__)
+    // ARM32 code is Thumb-2. Dobby decides Thumb vs ARM from bit 0 of the
+    // address it is handed: an even address makes it relocate the prologue as
+    // ARM instructions and plant an ARM branch, which faults as soon as the
+    // game calls the hooked function. The real code address is the RVA; the
+    // low bit is only a mode flag, and Dobby strips it back out.
+    address |= 1;
+#endif
+    return hook(address, replacement, original);
 }
 
 } // namespace nkhook
