@@ -42,6 +42,34 @@ if(ANDROID_ABI STREQUAL "armeabi-v7a")
     # out) but pointless for a 32-bit build.
     set(NearBranch OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(dobby)
+
+    # `Logger::Shared()` is defined in Dobby's logging header without `inline`,
+    # so every object that includes it emits a strong definition and the
+    # libnkhook.so link fails with a duplicate symbol. One-line fix; see the
+    # script for details.
+    FetchContent_GetProperties(dobby)
+    if(NOT dobby_SOURCE_DIR)
+        message(FATAL_ERROR "FetchContent did not report a source dir for Dobby")
+    endif()
+    execute_process(
+        COMMAND ${CMAKE_COMMAND}
+                -DDOBBY_SOURCE_DIR=${dobby_SOURCE_DIR}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-dobby-arm32.cmake
+        RESULT_VARIABLE nkhook_dobby_arm32_patch_result
+    )
+    if(NOT nkhook_dobby_arm32_patch_result EQUAL 0)
+        message(FATAL_ERROR
+                "Patching Dobby (ARM32) failed (exit ${nkhook_dobby_arm32_patch_result})")
+    endif()
+
+    # Dobby's own SHARED target does not link for ARM32: `Logger::Shared()` is
+    # defined (non-inline) in external/logging/logging/logging.h, which several
+    # of its sources include, so the link sees it more than once. dobby_static
+    # is an archive and is unaffected, and that is all libnkhook.so links --
+    # so keep the shared target out of `all` instead of patching Dobby's
+    # logging header. (The arm64 build links its shared target fine and still
+    # ships libdobby.so.)
+    set_target_properties(dobby PROPERTIES EXCLUDE_FROM_ALL TRUE)
 else()
 
 # Dobby -- ARM64 inline hooking (replaces PolyHook2/Zydis, which are x86-only).

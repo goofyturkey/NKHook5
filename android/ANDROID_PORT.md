@@ -369,9 +369,19 @@ Mach-O/ELF-ARM64 only). `CMakeLists.txt` selects on `ANDROID_ABI`; the arm64
 branch is unchanged. The pin has to be a full clone, not `GIT_SHALLOW` — that
 commit is not the tip of any branch, so a shallow fetch cannot resolve it.
 
-`dobby_static` is what `libnkhook.so` links; Dobby's own `SHARED` target fails
-to link for ARM32 and is not used. The v7a build therefore ships no
-`libdobby.so`, unlike arm64.
+Two ARM32-specific adjustments are needed, both in the v7a branch:
+
+* `external/logging/logging/logging.h` defines `Logger::Shared()` in the header
+  without `inline`. Every Dobby source that includes it emits a strong
+  definition, which a static archive tolerates but a link does not —
+  `libnkhook.so` dies with `duplicate symbol: Logger::Shared()`.
+  `cpp/cmake/patch-dobby-arm32.cmake` marks it `inline` (the `gLogger` it
+  returns is already an inline variable).
+* Dobby's own `SHARED` target still fails to link for ARM32 (same duplicate),
+  so it is kept out of `all` with `EXCLUDE_FROM_ALL`. `libnkhook.so` links
+  `dobby_static`, which is all that is required.
+
+The v7a build therefore ships no `libdobby.so`, unlike arm64.
 
 **(b) The address table.** `btd5-Decomp` recovered arm64 only, so the v7a table
 is derived by matching the v7a binary against the arm64 one. All three signals
