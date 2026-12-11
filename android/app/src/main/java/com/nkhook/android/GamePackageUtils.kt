@@ -7,7 +7,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.os.Build
-import android.util.Log
 
 /**
  * Helpers for reading the installed game's APK: its native libraries and its
@@ -64,10 +63,10 @@ object GamePackageUtils {
     fun gameAssetManager(context: Context, packageInfo: PackageInfo): AssetManager? {
         try {
             val game = context.createPackageContext(Constants.GAME_PACKAGE, 0)
-            Log.i(TAG, "game assets resolved via createPackageContext")
+            NKLog.i(TAG, "game assets resolved via createPackageContext")
             return game.assets
         } catch (e: Exception) {
-            Log.w(TAG, "createPackageContext failed (${e.message}); " +
+            NKLog.w(TAG, "createPackageContext failed (${e.message}); " +
                       "falling back to addAssetPath")
         }
 
@@ -77,10 +76,10 @@ object GamePackageUtils {
             packageInfo.applicationInfo?.splitSourceDirs?.forEach {
                 addAssetPath(am, it)
             }
-            Log.i(TAG, "game assets reflected from ${packageInfo.applicationInfo?.sourceDir}")
+            NKLog.i(TAG, "game assets reflected from ${packageInfo.applicationInfo?.sourceDir}")
             am
         } catch (e: Exception) {
-            Log.e(TAG, "failed to reflect game assets", e)
+            NKLog.e(TAG, "failed to reflect game assets", e)
             null
         }
     }

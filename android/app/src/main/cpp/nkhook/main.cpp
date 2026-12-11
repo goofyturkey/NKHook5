@@ -42,6 +42,23 @@ Java_com_nkhook_android_NKHook_setEnabled(JNIEnv* /*env*/, jclass /*clazz*/,
     nkhook::setEnabled(enabled == JNI_TRUE);
 }
 
+/**
+ * Mirror a Java-side message into the file log.
+ *
+ * The Java half of the loader (library loading, asset-manager reflection) runs
+ * before the native loader is configured, so its diagnostics would otherwise be
+ * logcat-only -- and a crash in exactly that window is the one we most need to
+ * see. This is the escape hatch.
+ */
+extern "C" JNIEXPORT void JNICALL
+Java_com_nkhook_android_NKHook_log(JNIEnv* env, jclass /*clazz*/, jstring line) {
+    if (!line) return;
+    const char* s = env->GetStringUTFChars(line, nullptr);
+    if (!s) return;
+    NKH_LOGI("%s", s);
+    env->ReleaseStringUTFChars(line, s);
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_nkhook_android_NKHook_configure(JNIEnv* env, jclass /*clazz*/,
                                          jstring modsDir, jstring dataDir,

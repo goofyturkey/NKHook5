@@ -61,6 +61,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.nkhook.android.NKLog.i(
+            "NKHook5", "game activity onCreate (package ${packageName})"
+        )
 
         // Load libnative and start the mod loader before any surface exists:
         // the engine starts reading assets during nativeLoad.

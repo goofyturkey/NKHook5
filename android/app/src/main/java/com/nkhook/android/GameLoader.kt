@@ -3,7 +3,6 @@ package com.nkhook.android
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -50,33 +49,36 @@ object GameLoader {
         try {
             NKHook.setLogPath(logFile(context).absolutePath)
         } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "libnkhook.so failed to load", e)
+            NKLog.e(TAG, "libnkhook.so failed to load", e)
             return false
         }
-        Log.i(TAG, "logging to ${logFile(context).absolutePath}")
+        NKLog.i(TAG, "logging to ${logFile(context).absolutePath}")
         // set_log_file() opens with O_CREAT, so the file must exist immediately.
         // If it does not, the native side could not open it (bad path, no
         // permission, unmounted volume) and every diagnostic would be lost.
         val log = logFile(context)
         if (!log.exists()) {
-            Log.e(TAG, "the native loader could not create ${log.absolutePath}")
+            NKLog.e(TAG, "the native loader could not create ${log.absolutePath}")
         }
 
         // 1. Make the game's assets resolvable. Without this the loader cannot
         //    reach Assets/BTD5.jet at all.
+        NKLog.i(TAG, "step 1: reflecting the game's assets")
         val assetManager = GamePackageUtils.gameAssetManager(context, packageInfo)
         if (assetManager == null) {
-            Log.e(TAG, "could not obtain the game's AssetManager")
+            NKLog.e(TAG, "could not obtain the game's AssetManager")
             return false
         }
 
         // 2. Load the game's native library (and its dependencies).
+        NKLog.i(TAG, "step 2: loading lib${Constants.GAME_LIB_NAME}.so")
         if (!loadGameNative(context, appInfo)) {
-            Log.e(TAG, "failed to load lib${Constants.GAME_LIB_NAME}.so")
+            NKLog.e(TAG, "failed to load lib${Constants.GAME_LIB_NAME}.so")
             return false
         }
 
         // 3. Only now that libnative is mapped can its PLT be rewritten.
+        NKLog.i(TAG, "step 3: rewriting libnative's PLT")
         try {
             LauncherFix.setDataPaths(
                 "/data/data/${Constants.GAME_PACKAGE}",
@@ -84,20 +86,21 @@ object GameLoader {
             )
             LauncherFix.performPatches()
         } catch (e: UnsatisfiedLinkError) {
-            Log.w(TAG, "launcherfix unavailable", e)
+            NKLog.w(TAG, "launcherfix unavailable", e)
         }
 
         // 4. Start the mod loader. NKHook's initializer loads libnkhook.so.
+        NKLog.i(TAG, "step 4: configuring the mod loader (hooks=$hookEnabled)")
         val modsDir = File(context.getExternalFilesDir(null), Constants.MODS_DIRNAME)
         modsDir.mkdirs()
         return try {
             NKHook.configure(modsDir.absolutePath, context.filesDir.absolutePath, assetManager)
             NKHook.setEnabled(hookEnabled)
             val ok = NKHook.start()
-            if (!ok) Log.e(TAG, "NKHook.start() refused the game build")
+            if (!ok) NKLog.e(TAG, "NKHook.start() refused the game build")
             ok
         } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "libnkhook.so failed to link", e)
+            NKLog.e(TAG, "libnkhook.so failed to link", e)
             false
         }
     }
@@ -106,13 +109,15 @@ object GameLoader {
 
     private fun loadGameNative(context: Context, appInfo: ApplicationInfo): Boolean {
         val path = GamePackageUtils.getGameLibraryPath(appInfo, Constants.GAME_LIB_NAME)
+        NKLog.i(TAG, "game native library path: $path")
         return try {
             loadLibraryPath(context, appInfo, Constants.GAME_LIB_NAME, path)
             true
         } catch (e: UnsatisfiedLinkError) {
             // A different app's native dir may be outside our linker namespace.
-            Log.w(TAG, "direct load rejected (${e.message}); copying to cache")
+            NKLog.w(TAG, "direct load rejected (${e.message}); copying to cache", e)
             val copy = copyToCache(context, appInfo, Constants.GAME_LIB_NAME, path)
+            NKLog.i(TAG, "retrying from the cache copy: $copy")
             System.load(copy)
             true
         }
@@ -128,9 +133,10 @@ object GameLoader {
         val needed = try {
             neededLibraries(path)
         } catch (e: Exception) {
-            Log.w(TAG, "could not read DT_NEEDED for $name", e)
+            NKLog.w(TAG, "could not read DT_NEEDED for $name", e)
             emptyList()
         }
+        NKLog.i(TAG, "$name needs: ${needed.joinToString(", ")}")
         for (dep in needed) {
             if (dep == "libnative.so") continue
             try {
@@ -138,10 +144,12 @@ object GameLoader {
                 System.load(depPath)
             } catch (e: UnsatisfiedLinkError) {
                 // Not present in the game APK; assume the system provides it.
-                Log.d(TAG, "dependency $dep not loaded: ${e.message}")
+                NKLog.d(TAG, "dependency $dep not loaded: ${e.message}")
             }
         }
+        NKLog.i(TAG, "System.load($path)")
         System.load(path)
+        NKLog.i(TAG, "lib$name.so loaded")
     }
 
     private fun copyToCache(

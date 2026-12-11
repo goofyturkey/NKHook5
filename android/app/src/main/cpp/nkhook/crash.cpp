@@ -9,17 +9,19 @@
 //     whichever loaded module they fall in (so `libnative.so + 0x1234` is
 //     directly comparable with the address table in signatures.hpp).
 //
-// Everything here is async-signal-safe: write(2) and dladdr(3) only. The
-// handler then restores the default disposition and re-raises, so the process
-// still dies the way Android expects (the tombstone is still produced).
+//   * a backtrace, resolved the same way (the unwinder, not bionic's
+//     backtrace(), which is only declared from API 30 while __ANDROID_API__ is
+//     the *build* level -- minSdk 24 -- so it would compile out everywhere).
 //
-// No backtrace: bionic only declares backtrace()/backtrace_symbols() from
-// API 30, and __ANDROID_API__ is the *build* level (minSdk 24), so calling it
-// would compile out everywhere. The PC/LR pair already names the crash site.
+// Everything here is async-signal-safe: write(2) and dladdr(3) only (the
+// unwinder walks tables, it does not allocate). The handler then restores the
+// default disposition and re-raises, so the process still dies the way Android
+// expects (the tombstone is still produced).
 
 #include <dlfcn.h>
 #include <signal.h>
 #include <ucontext.h>
+#include <unwind.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -29,6 +31,8 @@
 #include "../log.hpp"
 
 namespace {
+
+constexpr int kMaxFrames = 40;
 
 // Describe one address as `module + 0xoff` (or a bare pointer when it is not
 // inside any loaded module).
@@ -47,6 +51,19 @@ void describe(char* out, std::size_t outLen, std::uintptr_t addr) {
     } else {
         std::snprintf(out, outLen, "%p", reinterpret_cast<void*>(addr));
     }
+}
+
+struct BacktraceArgs {
+    void* frames[kMaxFrames];
+    int count = 0;
+};
+
+_Unwind_Reason_Code collectFrame(_Unwind_Context* ctx, void* rawArgs) {
+    auto* args = static_cast<BacktraceArgs*>(rawArgs);
+    if (args->count >= kMaxFrames) return _URC_END_OF_STACK;
+    args->frames[args->count++] =
+        reinterpret_cast<void*>(static_cast<std::uintptr_t>(_Unwind_GetIP(ctx)));
+    return _URC_NO_REASON;
 }
 
 void handler(int sig, siginfo_t* si, void* rawUc) {
@@ -84,11 +101,23 @@ void handler(int sig, siginfo_t* si, void* rawUc) {
     describe(pcDesc, sizeof(pcDesc), pc);
     describe(lrDesc, sizeof(lrDesc), lr);
 
+    // si_code distinguishes an abort raised by abort() (SI_TKILL) from a fatal
+    // signal delivered by another route, and si_pid/si_uid say who sent it.
     std::snprintf(line, sizeof(line),
-                  "=== CRASH %s: fault=%p pc=%s lr=%s sp=%p ===",
+                  "=== CRASH %s: fault=%p pc=%s lr=%s sp=%p si_code=%d ===",
                   name, reinterpret_cast<void*>(fault), pcDesc, lrDesc,
-                  reinterpret_cast<void*>(sp));
+                  reinterpret_cast<void*>(sp), si ? si->si_code : -1);
     nkhook::crash_log(line);
+
+    BacktraceArgs bt;
+    _Unwind_Backtrace(collectFrame, &bt);
+    for (int i = 0; i < bt.count; ++i) {
+        char desc[160];
+        describe(desc, sizeof(desc),
+                 reinterpret_cast<std::uintptr_t>(bt.frames[i]));
+        std::snprintf(line, sizeof(line), "    #%02d %s", i, desc);
+        nkhook::crash_log(line);
+    }
     nkhook::crash_log("=== end crash report ===");
 
     // Restore the default action and re-raise so Android still logs a

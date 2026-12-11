@@ -23,6 +23,9 @@ object NKHook {
      */
     external fun setEnabled(enabled: Boolean)
 
+    /** Mirror a Java-side message into the file log (see NKHook.log, native). */
+    external fun log(line: String)
+
     external fun configure(modsDir: String, dataDir: String, assetManager: android.content.res.AssetManager)
 
     /** Returns false if libnative.so is missing or is not the supported build. */
