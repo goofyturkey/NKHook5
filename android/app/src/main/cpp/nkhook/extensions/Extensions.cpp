@@ -50,6 +50,30 @@ void MergeIgnoreExtension::UseJsonData(nlohmann::json content) {
     }
 }
 
+SheetsExtension::SheetsExtension()
+    : JsonExtension("SheetsExtension", "Assets/Textures/sheets.json") {}
+
+void SheetsExtension::UseJsonData(nlohmann::json data) {
+    try {
+        if (!data.is_array()) {
+            NKH_LOGE("A sheets.json file is not an array type! "
+                     "All sheets lists MUST be arrays!");
+            return;
+        }
+        for (auto& sheet : data) {
+            if (!sheet.is_string()) {
+                NKH_LOGE("Failed to register a spritesheet because it was not a string!");
+                continue;
+            }
+            sheetNames.push_back(sheet.get<std::string>());
+            NKH_LOGI("[SheetsExtension] registered custom spritesheet '%s'",
+                     sheetNames.back().c_str());
+        }
+    } catch (const std::exception& ex) {
+        NKH_LOGE("error parsing SheetsExtension: %s", ex.what());
+    }
+}
+
 StatusDefinitionsExt::StatusDefinitionsExt()
     : Extension("StatusDefinitions", "Assets/JSON/StatusDefinitions/") {}
 
@@ -71,6 +95,7 @@ ExtensionManager::ExtensionManager() {
     add(new FlagsExtension("TowerFlags", "Assets/JSON/TowerDefinitions/Flags.json"));
     add(new FlagsExtension("WeaponFlags", "Assets/JSON/WeaponDefinitions/Flags.json"));
     add(new FlagsExtension("StatusFlags", "Assets/JSON/StatusDefinitions/Flags.json"));
+    add(new SheetsExtension());
     add(new StatusDefinitionsExt());
 }
 

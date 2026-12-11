@@ -2,9 +2,8 @@
 // Extensions.hpp -- the extension system, ported from Common/Extensions.
 //
 // The Windows tree registers six extensions (Bloon/Tower/Weapon/Status flags,
-// MergeIgnore, Sheets). Sheets and StatusDefinitions are not present in the
-// NKHook5 tree, so this port ships the four that exist plus a StatusDefinitions
-// stand-in that mirrors what LoadAssets.cpp expects.
+// MergeIgnore, Sheets) plus StatusDefinitions. All are ported; StatusDefinitions
+// stays a stand-in because the consuming class is not in the NKHook5 tree.
 
 #include <nlohmann/json.hpp>
 
@@ -55,6 +54,15 @@ public:
     bool IsCustomDocument() const override { return true; }
     void UseJsonData(nlohmann::json content) override;
     const std::vector<std::string>& GetIgnores() const { return ignoreGlobs; }
+};
+
+class SheetsExtension : public JsonExtension {
+    std::vector<std::string> sheetNames;
+public:
+    SheetsExtension();
+    bool IsCustomDocument() const override { return true; }
+    void UseJsonData(nlohmann::json content) override;
+    const std::vector<std::string>& GetSheetNames() const { return sheetNames; }
 };
 
 class StatusDefinitionsExt : public Extension {

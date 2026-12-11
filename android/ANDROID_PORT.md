@@ -171,43 +171,84 @@ this is the first thing to check.
 
 ---
 
-## 4. Porting matrix — the 35 Windows patches
+## 4. Porting matrix — the Windows patches
 
-Scope requested: **everything**. This is the full inventory from
-`NKHook5/Patches/PatchManager.cpp` and its Android status.
+Scope requested: **everything**. `NKHook5/Patches/PatchManager.cpp` applies 31
+patches (nine more are commented out upstream). This is the full inventory and
+its Android status. "Folded" means the behaviour lives in `loader.cpp` rather
+than a patch class, because it needs the archive reader or the merge engine.
 
-| Windows patch | Android plan | status |
+| Windows patch | Android target | status |
 |---|---|---|
-| `CApp::Init_Debugger_Patch` | not needed (no WinMain debugger check) | dropped |
-| `CApplyStatusEffectTask::Fire` | hook `0x…` (unlabelled) | TODO |
-| `CBaseFileIO::FileExists` | `0x75967c` (candidate) | **done, UNVERIFIED** |
-| `CBaseFileIO::OpenFile` | `0x75934c` | **done** |
+| `CApp::Init_Debugger_Patch` | — | dropped (no WinMain debugger check) |
+| `CApplyStatusEffectTask::Fire` | unlabelled | blocked (a) |
+| `CBaseFileIO::FileExists` | `0x75967c` / v7a `0x4e4c78` | **done** |
+| `CBaseFileIO::OpenFile` | `0x75934c` / v7a `0x4e4a14` | **done** |
 | `CBasePositionableObject::Constructor` | commented out upstream | n/a |
-| `CBloon::Update` | unlabelled | TODO |
-| `CBloonFactory::Constructor` | `0x38b75c` (UNVERIFIED, shared with the base ctor) | **done** |
-| `CBloonsBaseScreen::Init` | unlabelled | TODO |
-| `CBloonsTD5Game::Constructor` | hook the ctor near `0x384488` | TODO (address) |
-| `CBloonsTD5Game::LoadAssets` | extension bootstrap in `loader.cpp` | **done (partial)** |
-| `CCollectableTask::Clone` / `Update` | unlabelled | TODO |
-| `CDGSplashScreen::Init` | unlabelled | TODO |
-| `CEffectTask::FireAt` / `ReadTask_Patch` | unlabelled | TODO |
-| `CFlagStringConvertor::LoadCategory` / `StringToFlag` | `0x37c92c` / `0x379d78` (flag-tables.md) | **done** |
-| `CFlagStringConvertor::FlagToString` | unlabelled | TODO |
-| `CPlayerProfileV1::InternalLoad` | unlabelled | TODO |
-| `CProjectile::Clone` / `Update` | unlabelled | TODO |
-| `CSettingsScreen::InitLayout` | unlabelled | TODO |
-| `CTextureManager::GetSpriteInfoPtr` | unlabelled | TODO |
-| `CTowerFactory::Constructor` | `0x3d2e30` | **done** |
-| `CTowerFactory::GetTowerName` | unlabelled | TODO |
-| `CWeapon::Fire` | unlabelled | TODO |
-| `CWeaponFactory::Constructor` | `0x387eb0` | **done** |
-| `CWeaponFactory::ParseTask` | unlabelled; needs task class layouts | TODO |
+| `CBloon::Update` | unlabelled | blocked (b) |
+| `CBloonFactory::Constructor` | `0x38b75c` / v7a `0x2088f0` | **done** |
+| `CBloonsBaseScreen::Init` | unlabelled | blocked (c) |
+| `CBloonsTD5Game::Constructor` | folded into `loadMods()` | **done** |
+| `CBloonsTD5Game::LoadAssets` | folded into `bootstrapExtensions()` | **done** |
+| `CCollectableTask::Clone` / `Update` | unlabelled | blocked (a) |
+| `CDGSplashScreen::Init` | unlabelled | blocked (c) |
+| `CEffectTask::FireAt` / `ReadTask_Patch` | unlabelled | blocked (a) / dropped (d) |
+| `CFlagStringConvertor::LoadCategory` | `0x37c92c` / v7a `0x1fcc48` | **done** |
+| `CFlagStringConvertor::StringToFlag` | `0x379d78` / v7a `0x1faab0` | **done** |
+| `CFlagStringConvertor::FlagToString` | `0` on both ABIs | blocked (e) |
+| `CPlayerProfileV1::InternalLoad` | `0x47dbf0` / v7a `0x2bc784` | blocked (f) |
+| `CProjectile::Clone` / `Update` / `ConstructorA` | unlabelled | blocked (a) |
+| `CSettingsScreen::InitLayout` / `Input` / `Process` | unlabelled | blocked (c) |
+| `CTextureManager::GetSpriteInfoPtr` | `0x84f148` / v7a `0x595ae4` | blocked (g) |
+| `CTowerFactory::Constructor` | `0x3d2e30` / v7a `0x23d5e4` | **done** |
+| `CTowerFactory::GetTowerName` | unlabelled | blocked (e) |
+| `CWeapon::Fire` | unlabelled | blocked (b) |
+| `CWeaponFactory::Constructor` | `0x387eb0` / v7a `0x204f50` | **done** |
+| `CWeaponFactory::ParseTask` | unlabelled | blocked (a) |
 | `CZipFile::LoadFrom` | folded into the `OpenFile` hook | **done** |
-| `C_GameSFXManager::Play` | unlabelled | TODO |
+| `C_GameSFXManager::Play` | `0x4337fc` / v7a `0x28591c` | blocked (f) |
 | `GLRenderLayer::Draw` | commented out upstream | n/a |
-| `OpenGL::Swapbuffers` | unlabelled | TODO |
-| `Screens::GetScreenForParadigm` | unlabelled | TODO |
-| `Unknown::CrtMalloc` / `WinMain` / `GetDeltaLock60FPS` | Windows runtime | dropped |
+| `OpenGL::Swapbuffers` | — | dropped (Windows GL) |
+| `Screens::GetScreenForParadigm` | — | dropped (x86 naked asm) |
+| `Unknown::CrtMalloc` / `WinMain` / `GetDeltaLock60FPS` | — | dropped (Windows runtime) |
+
+### Why the rest are blocked
+
+Nothing below is a porting oversight; each names the missing input.
+
+* **(a) Needs `ClassesEx`.** `CProjectile`, `CCollectableTask`, `CWeaponFactory`
+  and the status-effect tasks carry extra fields (`NO_OGC`, `ALWAYS_UPDATE`,
+  `COLLECT_METHOD`, …) that upstream appends by hooking the CRT allocator and
+  handing out oversized objects. On Android the allocator is libc++'s
+  `operator new`; substituting a larger object there means hooking a symbol the
+  game does not export and guessing the game's own `sizeof` for every class.
+  The Windows `ClassesEx` headers are x86 layouts anyway.
+* **(b) Needs the class layout.** `CBloon::Update` and `CWeapon::Fire` only
+  read a frame counter and a config field, but the offsets are x86 and were
+  never recovered for either Android ABI.
+* **(c) Needs `CBaseScreen`'s layout.** `CBloonsBaseScreen::Init`,
+  `CDGSplashScreen::Init` and the `CSettingsScreen` trio call
+  `StartUsingAsset` / touch screen state through `CBaseScreen`, whose
+  `boost::shared_ptr` members are 8 bytes on x86 and 16 on arm64. The offsets
+  must be re-derived per ABI before any of them can be hooked.
+* **(d) `CEffectTask::ReadTask_Patch`** writes an x86 `mov eax, imm32`
+  (`B8 00 00 00 00`) over the game's code. There is no ARM equivalent of that
+  patch, and the Windows tree has it enabled but the target is unlabelled.
+* **(e) No symbol.** `FlagToString` and `GetTowerName` have no labelled
+  counterpart in the decomp database on either ABI, so their RVA stays `0` and
+  `Apply()` skips them.
+* **(f) Needs the class layout.** `CPlayerProfileV1` (a 46 KB `InternalLoad`)
+  and `C_GameSFXManager` (a `std::vector` of `S_SFXItem`) are large classes
+  whose Android field offsets are unknown.
+* **(g) `CTextureManager::GetSpriteInfoPtr` is addressed but its struct is not
+  the Windows one.** Disassembly of the v7a `AddSpriteInfoStruct`
+  (`0x593238`) and `GetSpriteInfoPtr` (`0x595ae4`) shows the sprite map's value
+  object carrying a reference count at `+0xac`; `SSpriteInfo`/`CTexture` in
+  `NKHook5/Classes` are x86 reconstructions (`texture` at `+0x04`,
+  `texture_name` at `+0x14`) and do not match. Hooking on those offsets would
+  read garbage, so the patch is held until the Android structs are recovered.
+  `SheetsExtension` itself **is** ported (`extensions/Extensions.cpp`) and
+  parses `Assets/Textures/sheets.json`; only the lookup hook is missing.
 
 ### The patch layer
 
@@ -217,6 +258,8 @@ Scope requested: **everything**. This is the full inventory from
 - `PatchManager.cpp` -- `ApplyAll()`, in upstream order, logging each result.
 - `FactorySingletons.cpp` -- records the three factory instances.
 - `FlagRegistration.cpp` -- injects mod flag names into the game's name tables.
+- `extensions/Extensions.cpp` -- the ported extension set, now including
+  `SheetsExtension` (parses `Assets/Textures/sheets.json`).
 - `util/FlagManager.{hpp,cpp}` -- the ported `NKHook5/Util/FlagManager`.
 
 A patch whose RVA is still `0` in `signatures.hpp` is skipped with a log line,
@@ -224,10 +267,10 @@ so enabling a newly reverse-engineered target is a one-line change and a bad
 address cannot be hooked by accident. Setting an RVA back to `0` is the kill
 switch for a patch that misbehaves on device.
 
-`CBaseFileIO::OpenFile`, `CBaseFileIO::FileExists`, `CZipFile::LoadFrom` and
-`CBloonsTD5Game::LoadAssets` are not in the patch list: they are folded into
-`nkhook/loader.cpp`, because they need the archive reader and the merge engine
-rather than a bare hook.
+`CBaseFileIO::OpenFile`, `CBaseFileIO::FileExists`, `CZipFile::LoadFrom`,
+`CBloonsTD5Game::Constructor` and `CBloonsTD5Game::LoadAssets` are not in the
+patch list: they are folded into `nkhook/loader.cpp`, because they need the
+archive reader and the merge engine rather than a bare hook.
 
 The gameplay addresses that *are* labelled (cash, events, bloon pop/leak,
 tower place/upgrade) are in `signatures.hpp`; wiring them is mechanical once the
