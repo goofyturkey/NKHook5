@@ -15,10 +15,15 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        // BTD5's arm64 build is the only target; the x86/x86_64 emulator builds
-        // of the game are a different binary and are not supported.
+        // BTD5 ships both arm64-v8a and armeabi-v7a, so the launcher is built
+        // for both and picks whichever the device runs. The x86/x86_64 emulator
+        // builds of the game are different binaries and are not supported.
+        //
+        // The mod hooks currently carry an address table for arm64-v8a only
+        // (see signatures.hpp); on a 32-bit device the game still runs, but mods
+        // are reported as unavailable rather than hooked at wrong addresses.
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
 
         externalNativeBuild {

@@ -167,11 +167,12 @@ bool verifyLibNative(const ModuleInfo& mod) {
     return true;
 }
 
-// --- ADRP+ADD scanner -----------------------------------------------------
-// ADRP Xd, page ; ADD Xd, Xd, #lo  ->  Xd = page(PC) + lo.
+// --- PC-relative address materialisation scanner ---------------------------
+// AArch64: ADRP Xd, page ; ADD Xd, Xd, #lo  ->  Xd = page(PC) + lo.
 // Scans the executable PT_LOAD segments (section headers are gone in a
-// stripped library).
+// stripped library). ARM32 is not implemented -- see the #else branch.
 std::uintptr_t findVtableReference(const ModuleInfo& mod, std::uintptr_t vtableRva) {
+#if defined(__aarch64__)
     for (const auto& seg : segmentsOf(mod)) {
         if (!(seg.flags & PF_X) || seg.filesz < 8) continue;
         const auto* code = reinterpret_cast<const std::uint32_t*>(mod.base + seg.offset);
@@ -195,6 +196,18 @@ std::uintptr_t findVtableReference(const ModuleInfo& mod, std::uintptr_t vtableR
         }
     }
     return 0;
+#else
+    // ARM32: not implemented. The equivalent references are built with
+    // MOVW+MOVT or a PC-relative literal load rather than ADRP+ADD, and the
+    // encoding depends on whether the library was built as Thumb-2 or ARM --
+    // which cannot be settled without the armeabi-v7a binary. This helper is
+    // only used by the not-yet-ported "serve a brand new file" path (see
+    // ANDROID_PORT.md §8), so returning 0 degrades that one feature rather
+    // than the loader.
+    (void)mod;
+    (void)vtableRva;
+    return 0;
+#endif
 }
 
 } // namespace nkhook

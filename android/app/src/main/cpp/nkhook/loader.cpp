@@ -31,13 +31,23 @@ class AAssetReader : public zip::Reader {
 public:
     explicit AAssetReader(AAsset* a) : asset_(a) {}
     bool Read(std::uint64_t offset, void* dst, std::size_t len) override {
-        // AAsset_seek / AAsset_getLength rather than the *64 variants: the
-        // latter are API 24+, and these are available everywhere. off_t is
-        // 64-bit in an arm64 build, which is all this app targets.
+        // The *64 entry points are used on both ABIs: minSdk is 24, where they
+        // exist, and off_t is only 32 bits in an armeabi-v7a build -- BTD5.jet
+        // is large enough that a 32-bit seek would overflow.
+#if __ANDROID_API__ >= 24
+        if (AAsset_seek64(asset_, (off64_t)offset, SEEK_SET) < 0) return false;
+#else
         if (AAsset_seek(asset_, (off_t)offset, SEEK_SET) < 0) return false;
+#endif
         return AAsset_read(asset_, dst, len) == (int)len;
     }
-    std::uint64_t Size() override { return (std::uint64_t)AAsset_getLength(asset_); }
+    std::uint64_t Size() override {
+#if __ANDROID_API__ >= 24
+        return (std::uint64_t)AAsset_getLength64(asset_);
+#else
+        return (std::uint64_t)AAsset_getLength(asset_);
+#endif
+    }
 };
 
 namespace {
@@ -53,16 +63,27 @@ std::recursive_mutex g_mutex;
 bool g_started = false;
 bool g_modsLoaded = false;
 
-// The mod archive extensions the launcher accepts. `.nkh` is the canonical
-// NKHook5 format -- it is the DevKit's own name for it -- and `.zip` is taken as
-// an alias because the container is byte-for-byte the same. Mirrored by
-// Constants.MOD_EXTENSIONS on the Java side and documented in android/README.md.
-constexpr const char* kModExtensions[] = {".nkh", ".zip"};
+// The mod archive extensions the launcher accepts.
+//   .nkh  canonical NKHook5 format -- the DevKit's own name for it.
+//   .zip  alias: byte-for-byte the same container.
+//   .jet  Ninja Kiwi's encrypted archive (JetFile). The DevKit can package a
+//         mod as .jet, and it is what the game itself ships its data in, so a
+//         mod author can hand one over. Its entries are ZipCrypto-encrypted,
+//         which is why a password is needed (see modPasswordFor).
+// Mirrored by Constants.MOD_EXTENSIONS on the Java side and documented in
+// android/README.md.
+constexpr const char* kModExtensions[] = {".nkh", ".zip", ".jet"};
 
 bool isModArchiveName(const std::string& lowerExtension) {
     for (const char* ext : kModExtensions)
         if (lowerExtension == ext) return true;
     return false;
+}
+
+// A .jet is encrypted with the engine's own password (Common/Files/JetFile.h).
+// .nkh/.zip mods are plain zips, so they need no key.
+std::string modPasswordFor(const std::string& lowerExtension) {
+    return lowerExtension == ".jet" ? sig::JET_PASSWORD : std::string();
 }
 
 ModuleInfo g_native{};
@@ -77,24 +98,40 @@ AAsset* g_jetAsset = nullptr;
 //   x86    0x00 vptr | 0x04 fileContent | 0x08 FileReadResult (0x10)
 //          0x18 fileSize | 0x1C nfw::string filePath   sizeof 0x38
 //
-// Widening to AArch64 (8-byte pointers/size_t, libc++ std::string) predicts:
-//   arm64  0x00 vptr | 0x08 fileContent | 0x10 FileReadResult (0x20)
-//          0x30 fileSize | 0x38 nfw::string filePath
+// The layout follows the pointer width, so each ABI predicts its own offsets:
+//   arm64 (64-bit pointers/size_t, libc++ std::string)
+//          0x00 vptr | 0x08 fileContent | 0x10 FileReadResult (0x20)
+//          0x30 fileSize | 0x38 nfw::string filePath      sizeof 0x50
+//   armv7 (ILP32, same as x86)
+//          0x00 vptr | 0x04 fileContent | 0x08 FileReadResult (0x08)
+//          0x18 fileSize | 0x1C nfw::string filePath      sizeof 0x38
 //
-// Those predicted offsets are tried first; the scan is the fallback for a
-// build that packs the struct differently. See ANDROID_PORT.md §7.
+// The predicted offsets are tried first; the scan is the fallback for a build
+// that packs the struct differently. See ANDROID_PORT.md §7.
+// Keyed on pointer width rather than architecture: the class layout is the
+// Windows x86 one widened to 64-bit pointers, so LP64 and ILP32 each get their
+// own prediction.
+#if defined(__LP64__)
+constexpr int kPredictedContentOff = 0x08;
+constexpr int kPredictedSizeOff = 0x30;
+constexpr int kPredictedPathOff = 0x38;
+constexpr std::size_t kPredictedObjectSize = 0x50;
+#else
+// ILP32: identical to the Windows x86 layout.
+constexpr int kPredictedContentOff = 0x04;
+constexpr int kPredictedSizeOff = 0x18;
+constexpr int kPredictedPathOff = 0x1C;
+constexpr std::size_t kPredictedObjectSize = 0x38;
+#endif
+
 struct UnzippedLayout {
     bool valid = false;
-    std::size_t objectSize = 0x50;
+    std::size_t objectSize = kPredictedObjectSize;
     int contentOff = -1;   // void* fileContent
     int sizeOff = -1;      // uint32 fileSize
     int pathOff = -1;      // nfw::string filePath (optional)
 };
 UnzippedLayout g_layout;
-
-constexpr int kPredictedContentOff = 0x08;
-constexpr int kPredictedSizeOff = 0x30;
-constexpr int kPredictedPathOff = 0x38;
 
 bool isCUnzippedFile(const void* p) {
     if (!p) return false;
@@ -143,7 +180,7 @@ void probeLayout(const void* obj, const std::vector<std::uint8_t>& vanilla) {
         g_layout.sizeOff = kPredictedSizeOff;
         g_layout.pathOff = kPredictedPathOff;
         g_layout.valid = true;
-        NKH_LOGI("CUnzippedFile layout: predicted arm64 offsets confirmed "
+        NKH_LOGI("CUnzippedFile layout: predicted offsets confirmed "
                  "(fileContent=+0x%x fileSize=+0x%x filePath=+0x%x)",
                  g_layout.contentOff, g_layout.sizeOff, g_layout.pathOff);
         return;
@@ -238,13 +275,13 @@ void loadMods() {
         auto ext = entry.path().extension().string();
         for (auto& c : ext) c = (char)tolower((unsigned char)c);
         if (!isModArchiveName(ext)) {
-            NKH_LOGD("ignoring %s: mods must be .nkh or .zip",
+            NKH_LOGD("ignoring %s: mods must be .nkh, .zip or .jet",
                      entry.path().filename().string().c_str());
             continue;
         }
         try {
             auto arch = std::make_shared<assets::ModArchive>();
-            if (!arch->OpenRead(entry.path())) continue;
+            if (!arch->OpenRead(entry.path(), modPasswordFor(ext))) continue;
             loaded.push_back({arch->GetInfo().GetLoadOrder().value_or(assets::LoadOrder::ANY), arch});
         } catch (const std::exception& ex) {
             NKH_LOGE("mod load failed for %s: %s", entry.path().string().c_str(), ex.what());
@@ -388,6 +425,17 @@ void configure(const std::string& modsDir, const std::string& dataDir,
 bool start() {
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
     if (g_started) return true;
+
+    if (!sig::kArchSupported) {
+        // There is no address table for this ABI, so there is nothing safe to
+        // hook. Report it and leave the game unmodified rather than applying
+        // arm64 addresses to a 32-bit library.
+        NKH_LOGW("NKHook5: no libnative.so address table for this ABI "
+                 "(armeabi-v7a is built but not yet mapped); "
+                 "running the game unmodified");
+        g_started = true;
+        return true;
+    }
 
     if (!findLibNative(g_native)) {
         NKH_LOGE("libnative.so not found in this process");

@@ -103,11 +103,24 @@ class MainActivity : Activity() {
         val supported = installed &&
                 GamePackageUtils.getGameVersionCode(pm) == Constants.SUPPORTED_VERSION_CODE
 
+        // The hook address table currently covers arm64-v8a only. On a 32-bit
+        // device the game still runs, but mods are not applied -- say so rather
+        // than letting the user wonder why nothing changed.
+        val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: ""
+        val abiNote = when {
+            primaryAbi == "arm64-v8a" -> "64-bit device ✓"
+            primaryAbi == "armeabi-v7a" ->
+                "32-bit device: the game runs, but mods are not yet mapped for " +
+                "armeabi-v7a (see ANDROID_PORT.md)"
+            else -> primaryAbi
+        }
+
         statusText.text = buildString {
             append("Game: $version\n")
-            append(if (supported) "Supported build ✓"
-                   else "WARNING: NKHook5 targets ${Constants.SUPPORTED_VERSION_NAME} " +
-                        "(code ${Constants.SUPPORTED_VERSION_CODE})")
+            append(if (supported) "Supported build ✓\n" else
+                   "WARNING: NKHook5 targets ${Constants.SUPPORTED_VERSION_NAME} " +
+                   "(code ${Constants.SUPPORTED_VERSION_CODE})\n")
+            append(abiNote)
         }
         launchButton.isEnabled = installed
 

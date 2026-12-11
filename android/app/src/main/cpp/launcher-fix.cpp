@@ -67,17 +67,18 @@ int renameHook(const char* from, const char* to) {
 }
 
 // Rewrite one JUMP_SLOT relocation in `mod` whose symbol name matches.
+// `Rel` is ElfW(Rela) or ElfW(Rel) depending on DT_PLTREL; the two share
+// r_offset and r_info, which is all this uses.
 template <typename Rel>
 bool patchReloc(ElfW(Addr) base, const char* soname, Rel* rel, std::size_t count,
                 ElfW(Sym)* symtab, const char* strtab,
                 const char* name, void* replacement) {
     (void)soname;
     for (std::size_t i = 0; i < count; ++i) {
-        std::uint32_t symIndex =
 #if defined(__LP64__)
-            ELF64_R_SYM(rel[i].r_info);
+        std::uint32_t symIndex = ELF64_R_SYM(rel[i].r_info);
 #else
-            ELF32_R_SYM(rel[i].r_info);
+        std::uint32_t symIndex = ELF32_R_SYM(rel[i].r_info);
 #endif
         if (symIndex == 0) continue;
         const char* symName = strtab + symtab[symIndex].st_name;
@@ -107,30 +108,50 @@ int onPhdr(dl_phdr_info* info, std::size_t, void*) {
 
     ElfW(Sym)* symtab = nullptr;
     const char* strtab = nullptr;
-    ElfW(Rela)* rela = nullptr;
-    std::size_t relaCount = 0;
+    void* jmprel = nullptr;
+    std::size_t pltSize = 0;
     bool isRela = true;
 
     for (ElfW(Dyn)* d = dyn; d->d_tag != DT_NULL; ++d) {
         switch (d->d_tag) {
             case DT_SYMTAB: symtab = reinterpret_cast<ElfW(Sym)*>(base + d->d_un.d_ptr); break;
             case DT_STRTAB: strtab = reinterpret_cast<const char*>(base + d->d_un.d_ptr); break;
-            case DT_JMPREL: rela = reinterpret_cast<ElfW(Rela)*>(base + d->d_un.d_ptr); break;
+            case DT_JMPREL: jmprel = reinterpret_cast<void*>(base + d->d_un.d_ptr); break;
+            // DT_PLTREL says which element type DT_JMPREL holds. arm64 always
+            // uses RELA; ARM32 uses RELA on current Android but REL on older
+            // libraries, so it is read rather than assumed.
             case DT_PLTREL: isRela = d->d_un.d_val == DT_RELA; break;
-            case DT_RELASZ: relaCount = d->d_un.d_val / sizeof(ElfW(Rela)); break;
-            case DT_RELSZ: relaCount = d->d_un.d_val / sizeof(ElfW(Rel)); break;
+#ifdef DT_PLTRELSZ
+            case DT_PLTRELSZ: pltSize = d->d_un.d_val; break;
+#endif
             default: break;
         }
     }
-    if (!symtab || !strtab || !rela) return 0;
+    // DT_RELASZ/DT_RELSZ are deliberately NOT used as a fallback: they size
+    // .rela.dyn, not the PLT, so trusting them would scan past DT_JMPREL.
+    if (!symtab || !strtab || !jmprel) return 0;
+    if (pltSize == 0) {
+        __android_log_print(ANDROID_LOG_WARN, LF_TAG,
+                            "no DT_PLTRELSZ; leaving the PLT unpatched");
+        return 0;
+    }
+
+    const std::size_t elemSize = isRela ? sizeof(ElfW(Rela)) : sizeof(ElfW(Rel));
+    const std::size_t relCount = pltSize / elemSize;
 
     if (isRela) {
-        patchReloc(base, info->dlpi_name, rela, relaCount, symtab, strtab,
+        auto* rela = static_cast<ElfW(Rela)*>(jmprel);
+        patchReloc(base, info->dlpi_name, rela, relCount, symtab, strtab,
                    "fopen", (void*)&fopenHook);
-        patchReloc(base, info->dlpi_name, rela, relaCount, symtab, strtab,
+        patchReloc(base, info->dlpi_name, rela, relCount, symtab, strtab,
+                   "rename", (void*)&renameHook);
+    } else {
+        auto* rel = static_cast<ElfW(Rel)*>(jmprel);
+        patchReloc(base, info->dlpi_name, rel, relCount, symtab, strtab,
+                   "fopen", (void*)&fopenHook);
+        patchReloc(base, info->dlpi_name, rel, relCount, symtab, strtab,
                    "rename", (void*)&renameHook);
     }
-    // ARM32/REL is not supported by this build; BTD5 arm64 uses RELA.
     return 0;
 }
 

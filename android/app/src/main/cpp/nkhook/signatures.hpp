@@ -1,7 +1,14 @@
 #pragma once
 // signatures.hpp -- Android 4.8 libnative.so address table.
 //
-// Every value below is a Relative Virtual Address (RVA) into the arm64-v8a
+// The game ships two Android ABIs. They are separate binaries compiled from the
+// same source, so their function addresses do NOT match: an RVA that is correct
+// for arm64-v8a is meaningless for armeabi-v7a. The table below is therefore
+// selected per build, and a build with no table for its ABI reports that
+// honestly instead of hooking at the wrong addresses.
+//
+// --- arm64-v8a ------------------------------------------------------------
+// Every value is a Relative Virtual Address (RVA) into the arm64-v8a
 // libnative.so shipped in split_config.arm64_v8a.apk of Bloons TD 5 version
 // 4.8 (versionCode 1022593), com.ninjakiwi.bloonstd5.
 //
@@ -14,15 +21,35 @@
 // Source: btd5-Decomp symbols/android-4.8/{functions,vtables,typeinfo}.csv.
 // Values marked UNVERIFIED could not be confirmed against a labelled symbol and
 // must be re-derived on device before use (see ANDROID_PORT.md).
+//
+// --- armeabi-v7a ---------------------------------------------------------
+// No symbol database exists for the 32-bit build (the decomp project recovered
+// arm64 only), and the APK is not redistributable, so the v7a table is empty.
+// Fill it in the same shape as the arm64 one -- see "Adding the armeabi-v7a
+// table" in ANDROID_PORT.md -- and set kArchSupported to true.
 
 #include <cstdint>
 
 namespace nkhook::sig {
 
-// --- identity guard -------------------------------------------------------
-// Password for Assets/BTD5.jet (Common/Files/JetFile.h). Unverified for 4.8.
+// The .jet password is a property of the archive format, not of the ABI, so it
+// is shared by both tables (Common/Files/JetFile.h).
 inline constexpr char JET_PASSWORD[] = "Q%_{6#Px]]";
 
+#if defined(__aarch64__)
+#define NKH_ARCH_AARCH64 1
+#else
+#define NKH_ARCH_AARCH64 0
+#endif
+
+#if NKH_ARCH_AARCH64
+
+// True when this build has an address table for its own ABI. Checked by
+// start(): a 32-bit build without a table runs the game unmodified instead of
+// hooking at arm64 addresses.
+inline constexpr bool kArchSupported = true;
+
+// --- identity guard -------------------------------------------------------
 inline constexpr std::uint32_t kLibNativeSize = 12016952u;
 inline constexpr char kLibNativeSha256[] =
     "1bcd20a71877ab25c0a05f0bebfd0ed6addd27c224c2f4b012865f58eb98230a";
@@ -108,5 +135,72 @@ inline constexpr std::uintptr_t CBloonManager_BloonPopped = 0x401858;
 inline constexpr std::uintptr_t CBloonManager_BloonLeaked = 0x402278;
 inline constexpr std::uintptr_t CTowerManager_TowerPlaced = 0x43ed64;
 inline constexpr std::uintptr_t CTowerUpgraded = 0x441010;
+
+#else // NKH_ARCH_AARCH64
+
+// --- armeabi-v7a ---------------------------------------------------------
+// Empty on purpose. Every hook target is 0, which the patch layer already
+// treats as "skip and log", and kArchSupported makes start() stop before any
+// of them is used. To enable mods on 32-bit devices, recover the v7a RVAs the
+// same way the arm64 ones were (see ANDROID_PORT.md, "Adding the armeabi-v7a
+// table") and paste them in here.
+inline constexpr bool kArchSupported = false;
+
+inline constexpr std::uint32_t kLibNativeSize = 0;
+inline constexpr char kLibNativeSha256[] = "";
+
+inline constexpr std::uintptr_t CBaseFileIO_OpenFile = 0;
+inline constexpr std::uintptr_t CBaseFileIO_FileExists = 0;
+inline constexpr std::uintptr_t CBaseFileIO_CCTOR = 0;
+inline constexpr std::uintptr_t CBaseFileIO_FileDelete = 0;
+inline constexpr std::uintptr_t CBaseFileIO_FileCopy = 0;
+inline constexpr std::uintptr_t CBaseFileIO_FileRename = 0;
+inline constexpr std::uintptr_t CBaseFileIO_DTOR = 0;
+
+inline constexpr std::uintptr_t CFile_CCTOR = 0;
+inline constexpr std::uintptr_t CFile_Open = 0;
+inline constexpr std::uintptr_t CFile_ReadBytes_Internal = 0;
+inline constexpr std::uintptr_t CFile_ReadBytes = 0;
+
+inline constexpr std::uintptr_t DroidFileIO_CCTOR = 0;
+inline constexpr std::uintptr_t DroidFileIO_GetFreeDiskSpace = 0;
+
+inline constexpr std::uintptr_t CZipArchive_Init = 0;
+
+inline constexpr std::uintptr_t CUnzippedFile_VTABLE = 0;
+inline constexpr std::uintptr_t CUnzippedFile_DTOR = 0;
+
+inline constexpr std::uintptr_t CBloonsTD5Game_VTABLE = 0;
+inline constexpr std::uintptr_t CBloonsTD5Game_DTOR = 0;
+inline constexpr std::uintptr_t CBloonsTD5Game_VF4 = 0;
+
+inline constexpr std::uintptr_t VTABLE_CBaseFileIO = 0;
+inline constexpr std::uintptr_t VTABLE_CFile = 0;
+inline constexpr std::uintptr_t VTABLE_DroidFileIO = 0;
+inline constexpr std::uintptr_t TYPEINFO_CBaseFileIO = 0;
+inline constexpr std::uintptr_t TYPEINFO_DroidFileIO = 0;
+
+inline constexpr std::uintptr_t CBloonFactory_CCTOR = 0;
+inline constexpr std::uintptr_t CTowerFactory_CCTOR = 0;
+inline constexpr std::uintptr_t CWeaponFactory_CCTOR = 0;
+
+inline constexpr std::uintptr_t CFlagStringConvertor_RegisterCategory = 0;
+inline constexpr std::uintptr_t CFlagStringConvertor_Lookup = 0;
+inline constexpr std::uintptr_t CFlagStringConvertor_FlagToString = 0;
+
+inline constexpr std::uintptr_t CTextureManager_GetSpriteInfoPtr = 0;
+inline constexpr std::uintptr_t CPlayerProfileV1_InternalLoad = 0;
+inline constexpr std::uintptr_t C_GameSFXManager_Play = 0;
+
+inline constexpr std::uintptr_t Economy_AddCash = 0;
+inline constexpr std::uintptr_t Economy_SpendCash = 0;
+inline constexpr std::uintptr_t CEventManager_Dispatch = 0;
+inline constexpr std::uintptr_t CGameScreen_ProcessGame = 0;
+inline constexpr std::uintptr_t CBloonManager_BloonPopped = 0;
+inline constexpr std::uintptr_t CBloonManager_BloonLeaked = 0;
+inline constexpr std::uintptr_t CTowerManager_TowerPlaced = 0;
+inline constexpr std::uintptr_t CTowerUpgraded = 0;
+
+#endif // NKH_ARCH_AARCH64
 
 } // namespace nkhook::sig

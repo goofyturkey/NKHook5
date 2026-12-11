@@ -38,6 +38,10 @@ adb install android/app/build/outputs/apk/debug/app-debug.apk
 adb push MyMod.nkh /sdcard/Android/data/com.nkhook.android/files/Mods/
 ```
 
+Both `arm64-v8a` and `armeabi-v7a` are packaged, so the launcher installs on
+32-bit devices too. Mods are currently hooked on 64-bit only — see
+[Device support](#device-support).
+
 Then open the **NKHook5** app (not the normal game icon) and tap *Launch Bloons
 TD 5*. Logs: `adb logcat -s NKHook5 NKHook5Launcher`.
 
@@ -69,6 +73,37 @@ globs) must use `BASE`.
 `<Bin>` is one of `Audio`, `Fonts`, `JSON`, `Loc`, `Scripts`, `Shaders`,
 `Textures`. JSON files are merged into the vanilla file; everything else
 replaces it. This is the same format the Windows loader and DevKit produce.
+
+### Accepted extensions
+
+| extension | what it is |
+|---|---|
+| `.nkh` | canonical NKHook5 format (the DevKit's own name for it) |
+| `.zip` | the same container, different extension |
+| `.jet` | Ninja Kiwi's ZipCrypto archive — what the DevKit's `jet` format produces, and what the game ships its own data in |
+
+`.nkh` and `.zip` are plain zips. `.jet` entries are PKWARE-encrypted, so the
+loader opens it with the engine's archive password (`JET_PASSWORD`, from
+`Common/Files/JetFile.h`). A `.jet` is listed in the launcher under its file
+name, because `java.util.zip` cannot decrypt ZipCrypto to read `modinfo.json`;
+the native loader still reads the entry table normally.
+
+## Device support
+
+The APK carries `arm64-v8a` and `armeabi-v7a`.
+
+- **64-bit devices** — fully supported. The hook address table in
+  `signatures.hpp` is for the arm64-v8a `libnative.so`.
+- **32-bit devices** — the launcher installs and the game runs unmodified, but
+  mods are **not** applied yet: the armeabi-v7a build is a different binary with
+  different addresses, and no symbol database for it exists. The loader reports
+  this instead of hooking at the wrong addresses. Filling the table in is a
+  self-contained change — see "Adding the armeabi-v7a table" in
+  [ANDROID_PORT.md](ANDROID_PORT.md).
+
+If the installed game has no `armeabi-v7a` `libnative.so`, the launch fails
+with an `UnsatisfiedLinkError`; that is the game's split APK not shipping a
+32-bit library, not a launcher bug.
 
 ## Scope
 

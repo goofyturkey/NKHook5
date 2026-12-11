@@ -16,7 +16,14 @@ object ModsRepository {
 
     data class Mod(val file: File, val name: String, val version: String, val loadOrder: String)
 
-    /** List mod archives (*.nkh / *.zip) with their info. */
+    /**
+     * List mod archives (*.nkh / *.zip / *.jet) with their info.
+     *
+     * `.nkh` and `.zip` mods are plain zips, so `modinfo.json` is readable here.
+     * A `.jet` is ZipCrypto-encrypted, which `java.util.zip` cannot decrypt, so
+     * its entry is listed under the file name; the native loader still reads it
+     * (and its `modinfo.json`, if present) with the real password.
+     */
     fun listMods(context: Context): List<Mod> {
         val dir = modsDir(context)
         val out = mutableListOf<Mod>()

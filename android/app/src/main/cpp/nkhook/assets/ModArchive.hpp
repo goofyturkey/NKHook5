@@ -21,8 +21,15 @@ namespace nkhook::assets {
     public:
         ModArchive() = default;
         explicit ModArchive(const fs::path& path) { OpenRead(path); }
+        ModArchive(const fs::path& path, const std::string& password) {
+            OpenRead(path, password);
+        }
 
         bool OpenRead(const fs::path& path);
+        // `password` is the PKWARE ZipCrypto key for archives that encrypt their
+        // entries (.jet files are ZipCrypto; .nkh/.zip mods are not). It is only
+        // consulted when an entry reports the encrypted bit.
+        bool OpenRead(const fs::path& path, const std::string& password);
         bool OpenWrite(const fs::path& path) { (void)path; return false; }
 
         bool IsOpen() const { return open; }

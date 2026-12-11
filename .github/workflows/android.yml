@@ -134,6 +134,15 @@ jobs:
           tail -25 build.log || true
           libs="$(unzip -l "$apk" | grep -E 'lib/' | awk '{print $4}' | tr '\n' ' ')"
           echo "::notice title=Built APK::$libs| $(basename "$apk")"
+          # Both ABIs are expected; a missing armeabi-v7a means 32-bit devices
+          # silently lost support.
+          for abi in arm64-v8a armeabi-v7a; do
+            if unzip -l "$apk" | grep -q "lib/$abi/libnkhook.so"; then
+              echo "  $abi: libnkhook.so + liblauncherfix.so present"
+            else
+              echo "::error title=Missing $abi::libnkhook.so was not packaged for $abi"
+            fi
+          done
 
       - name: Upload build log
         if: always()

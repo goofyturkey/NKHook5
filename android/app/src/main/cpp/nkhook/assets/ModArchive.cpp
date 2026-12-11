@@ -5,8 +5,12 @@
 namespace nkhook::assets {
 
 bool ModArchive::OpenRead(const fs::path& modPath) {
+    return OpenRead(modPath, std::string());
+}
+
+bool ModArchive::OpenRead(const fs::path& modPath, const std::string& password) {
     path = modPath;
-    if (!archive.OpenFile(modPath.string(), "")) {
+    if (!archive.OpenFile(modPath.string(), password)) {
         NKH_LOGW("mod: failed to open archive %s", modPath.string().c_str());
         return false;
     }

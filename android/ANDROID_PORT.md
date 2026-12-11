@@ -114,6 +114,12 @@ cannot be hooked without a disassembly pass on the reference binary.
 
 ## 3. Address table (Android 4.8, arm64-v8a `libnative.so`)
 
+**One table per ABI.** The game ships two Android ABIs, and they are separate
+binaries: an RVA that is right for arm64-v8a is meaningless for armeabi-v7a.
+`nkhook/signatures.hpp` therefore holds the arm64-v8a table and an empty
+armeabi-v7a one, selected by `__aarch64__`, and `start()` refuses to hook when
+`sig::kArchSupported` is false. Everything below is the **arm64-v8a** table.
+
 Reference binary — **verify before using**:
 
 | field | value |
@@ -267,10 +273,13 @@ as an artifact and posts a `::notice` annotation listing the packaged `lib/`
 entries and the `aapt` package/version/native-code lines, so a green run is
 verifiable without opening the sign-in gated log viewer.
 
-`app-debug.apk` contains `lib/arm64-v8a/libnkhook.so`, `libdobby.so` and
-`liblauncherfix.so`. `libdobby.so` is Dobby's own `SHARED` target, which its
-CMakeLists adds alongside `dobby_static` (the one `libnkhook.so` links); it is
-unused but harmless.
+`app-debug.apk` contains `lib/<abi>/libnkhook.so`, `libdobby.so` and
+`liblauncherfix.so` for **both** `arm64-v8a` and `armeabi-v7a`. `libdobby.so` is
+Dobby's own `SHARED` target, which its CMakeLists adds alongside `dobby_static`
+(the one `libnkhook.so` links); it is unused but harmless.
+
+The APK being universal does not mean mods work on both ABIs — see §3 and
+§7.7.
 
 ## 6. Run
 
@@ -311,13 +320,16 @@ Order of likelihood for first-run failure:
          0x18 fileSize | 0x1C nfw::string filePath            sizeof 0x38
    ```
 
-   Widening to AArch64 (8-byte pointers/`size_t`, libc++ `std::string`, empty
-   `IFile` base) predicts `fileContent = 0x08`, `fileSize = 0x30`,
-   `filePath = 0x38`, `sizeof ≈ 0x50`. `probeLayout()` tries those first and
-   logs `predicted arm64 offsets confirmed`; if it logs `predicted offsets
-   FAILED` it fell back to scanning the object for a pointer to the vanilla
-   bytes paired with a `u32` equal to their length. Either way the chosen
-   offsets are logged, so a wrong guess is visible immediately.
+   Widening to 64-bit pointers (8-byte pointers/`size_t`, libc++ `std::string`,
+   empty `IFile` base) predicts `fileContent = 0x08`, `fileSize = 0x30`,
+   `filePath = 0x38`, `sizeof ≈ 0x50`. The 32-bit build keeps the Windows
+   ILP32 layout exactly: `fileContent = 0x04`, `fileSize = 0x18`,
+   `filePath = 0x1C`, `sizeof = 0x38`. The selection is `#if defined(__LP64__)`
+   in `loader.cpp`. `probeLayout()` tries the prediction first and logs
+   `predicted offsets confirmed`; if it logs `predicted offsets FAILED` it
+   fell back to scanning the object for a pointer to the vanilla bytes paired
+   with a `u32` equal to their length. Either way the chosen offsets are logged,
+   so a wrong guess is visible immediately.
 3. **`FileExists` RVA.** If the game ignores a mod that only *adds* files, the
    candidate `0x75967c` is wrong.
 4. **Java up-calls.** `libnative` may `FindClass` a shell class this port does
@@ -330,6 +342,40 @@ Order of likelihood for first-run failure:
    (rather than the Java shell), the rehost will fail. The fallback is a root
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
    there. The hook layer is identical; only the loader's entry point changes.
+
+### 7.7 Adding the armeabi-v7a table
+
+The 32-bit build is compiled, packaged and runs the game, but its hook table is
+empty. Filling it in is mechanical once the v7a binary exists:
+
+1. **Get `lib/armeabi-v7a/libnative.so`** out of the installed game's split APK
+   (`split_config.armeabi_v7a.apk`). It is not redistributable, so it cannot be
+   committed — derive the table on a machine that has the game installed.
+2. **Recover symbols.** The arm64 table came from `btd5-Decomp`'s
+   `btd5/symbols/android-4.8/*.csv`, produced by the RTTI class-recovery and
+   function-naming scripts in that repository's `tools/`. Run the same pipeline
+   against the v7a library. The class set is identical, so every name in the
+   arm64 table has a v7a counterpart; only the addresses differ.
+3. **Paste them into `signatures.hpp`'s `#else` branch**, replacing the zeros,
+   and set `kArchSupported = true`.
+4. **Re-derive the two non-symbol values**: `kLibNativeSize` (the mapped span)
+   and `kLibNativeSha256`. Note that `verifyLibNative` compares the latter
+   against the value `readBuildId` extracts from `NT_GNU_BUILD_ID`, so record
+   whichever of the two that function actually reads — the field name is
+   misleading and the arm64 value has never been checked on device.
+
+Two things do **not** need re-deriving, because they follow from the ABI rather
+than the binary:
+
+- `CUnzippedFile` offsets — the loader already picks the ILP32 prediction
+  (`fileContent = 0x04`, `fileSize = 0x18`, `filePath = 0x1C`) under
+  `#if !defined(__LP64__)`, and `probeLayout()` falls back to scanning the
+  object if that is wrong.
+- `JET_PASSWORD` — a property of the archive format, shared by both ABIs.
+
+`launcher-fix.cpp` already handles ARM32's `REL` relocations (it reads
+`DT_PLTREL` instead of assuming `RELA`), and `AAssetReader` uses the `*64`
+entry points so a 32-bit `off_t` cannot overflow on a large `BTD5.jet`.
 
 ## 8. Fidelity notes / known simplifications
 
