@@ -20,6 +20,21 @@ object GameLoader {
     private const val TAG = "NKHook5Launcher"
 
     /**
+     * The *game's* AssetManager, reflected from the installed game package.
+     *
+     * libnative's `nativeLoad` ends in `AAssetManager_fromJava(env, arg2)`, and
+     * that function reads `AssetManager.mObject` off whatever it is handed. The
+     * rehosted activity lives in this launcher's package, so
+     * `activity.getAssets()` would be the launcher's own AssetManager -- and
+     * handing it the Activity itself is a fatal CheckJNI field access. The
+     * engine must get the game's.
+     */
+    @Volatile
+    private var gameAssets: android.content.res.AssetManager? = null
+
+    fun gameAssetManager(): android.content.res.AssetManager? = gameAssets
+
+    /**
      * Where the native loader writes its diagnostics (see NKHook.setLogPath).
      *
      * The app's external files dir is preferred: unlike internal storage it is
