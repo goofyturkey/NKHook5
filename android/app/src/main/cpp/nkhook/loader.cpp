@@ -429,9 +429,8 @@ bool start() {
     if (!sig::kArchSupported) {
         // There is no address table for this ABI, so there is nothing safe to
         // hook. Report it and leave the game unmodified rather than applying
-        // arm64 addresses to a 32-bit library.
-        NKH_LOGW("NKHook5: no libnative.so address table for this ABI "
-                 "(armeabi-v7a is built but not yet mapped); "
+        // another ABI's addresses.
+        NKH_LOGW("NKHook5: no libnative.so address table for this ABI; "
                  "running the game unmodified");
         g_started = true;
         return true;

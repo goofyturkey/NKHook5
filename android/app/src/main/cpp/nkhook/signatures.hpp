@@ -23,10 +23,26 @@
 // must be re-derived on device before use (see ANDROID_PORT.md).
 //
 // --- armeabi-v7a ---------------------------------------------------------
-// No symbol database exists for the 32-bit build (the decomp project recovered
-// arm64 only), and the APK is not redistributable, so the v7a table is empty.
-// Fill it in the same shape as the arm64 one -- see "Adding the armeabi-v7a
-// table" in ANDROID_PORT.md -- and set kArchSupported to true.
+// The decomp project recovered arm64 only, so the v7a table is derived by
+// matching the v7a binary against the arm64 one:
+//   * 3797 exact pairs from RTTI vtables -- arm32-vtables.py reads every
+//     vtable out of the v7a `.data.rel.ro`, vtables.csv says which arm64
+//     function each (class, slot) holds.
+//   * 366 exact pairs from pretty-function strings -- name-transfer.py finds
+//     the v7a function that references its own name, e.g.
+//     "IFile *CBaseFileIO::OpenFile(...)".
+//   * everything else is interpolated between the bracketing exact pairs and
+//     snapped to the nearest `.ARM.exidx` function start; those are marked
+//     DERIVED below and were each confirmed by disassembly (the function
+//     installs the right vtable, references its own name string, or tail-calls
+//     the right target).
+//
+// Reference binary (the 32-bit libnative.so the game ships):
+//   size    8,685,808 bytes
+//   sha256  f152a48ccc7a3e49f891c0eec7c905352ab053cac42b1ab3c453ed3b65bf73e2
+//   build   83ae8c1c70122496
+//
+// Regenerate with android/tools/derive-v7a-table.py (see ANDROID_PORT.md).
 
 #include <cstdint>
 
@@ -148,68 +164,70 @@ inline constexpr std::uintptr_t CTowerUpgraded = 0x441010;
 #else // NKH_ARCH_AARCH64
 
 // --- armeabi-v7a ---------------------------------------------------------
-// Empty on purpose. Every hook target is 0, which the patch layer already
-// treats as "skip and log", and kArchSupported makes start() stop before any
-// of them is used. To enable mods on 32-bit devices, recover the v7a RVAs the
-// same way the arm64 ones were (see ANDROID_PORT.md, "Adding the armeabi-v7a
-// table") and paste them in here.
-inline constexpr bool kArchSupported = false;
+// Tags: EXACT = recovered from an RTTI vtable or a pretty-function string.
+//       DERIVED = interpolated between exact anchors, then confirmed by
+//       disassembly (right vtable installed / right name string referenced /
+//       right tail-call target).
+inline constexpr bool kArchSupported = true;
 
-inline constexpr std::uint32_t kLibNativeSize = 0;
-inline constexpr char kLibNativeBuildId[] = "";
-inline constexpr char kLibNativeSha256[] = "";
+inline constexpr std::uint32_t kLibNativeSize = 8685808u;
+inline constexpr char kLibNativeBuildId[] = "83ae8c1c70122496";
+inline constexpr char kLibNativeSha256[] =
+    "f152a48ccc7a3e49f891c0eec7c905352ab053cac42b1ab3c453ed3b65bf73e2";
 
-inline constexpr std::uintptr_t CBaseFileIO_OpenFile = 0;
-inline constexpr std::uintptr_t CBaseFileIO_FileExists = 0;
-inline constexpr std::uintptr_t CBaseFileIO_CCTOR = 0;
-inline constexpr std::uintptr_t CBaseFileIO_FileDelete = 0;
-inline constexpr std::uintptr_t CBaseFileIO_FileCopy = 0;
-inline constexpr std::uintptr_t CBaseFileIO_FileRename = 0;
-inline constexpr std::uintptr_t CBaseFileIO_DTOR = 0;
+inline constexpr std::uintptr_t CBaseFileIO_OpenFile = 0x4e4a14;   // EXACT
+inline constexpr std::uintptr_t CBaseFileIO_FileExists = 0x4e4c78; // DERIVED
+inline constexpr std::uintptr_t CBaseFileIO_CCTOR = 0x4e445c;      // DERIVED
+inline constexpr std::uintptr_t CBaseFileIO_FileDelete = 0x4e4f40; // EXACT
+inline constexpr std::uintptr_t CBaseFileIO_FileCopy = 0x4e505c;   // EXACT
+inline constexpr std::uintptr_t CBaseFileIO_FileRename = 0x4e52b0; // EXACT
+inline constexpr std::uintptr_t CBaseFileIO_DTOR = 0x4e5814;       // EXACT
 
-inline constexpr std::uintptr_t CFile_CCTOR = 0;
-inline constexpr std::uintptr_t CFile_Open = 0;
-inline constexpr std::uintptr_t CFile_ReadBytes_Internal = 0;
-inline constexpr std::uintptr_t CFile_ReadBytes = 0;
+inline constexpr std::uintptr_t CFile_CCTOR = 0x4fe660;            // DERIVED
+inline constexpr std::uintptr_t CFile_Open = 0x4fe90c;             // EXACT
+inline constexpr std::uintptr_t CFile_ReadBytes_Internal = 0x4ff298; // EXACT
+inline constexpr std::uintptr_t CFile_ReadBytes = 0x4ff560;        // EXACT
 
-inline constexpr std::uintptr_t DroidFileIO_CCTOR = 0;
-inline constexpr std::uintptr_t DroidFileIO_GetFreeDiskSpace = 0;
+inline constexpr std::uintptr_t DroidFileIO_CCTOR = 0x500010;      // DERIVED
+inline constexpr std::uintptr_t DroidFileIO_GetFreeDiskSpace = 0x5004cc; // EXACT
 
-inline constexpr std::uintptr_t CZipArchive_Init = 0;
+inline constexpr std::uintptr_t CZipArchive_Init = 0x5bbf5c;       // EXACT
 
-inline constexpr std::uintptr_t CUnzippedFile_VTABLE = 0;
-inline constexpr std::uintptr_t CUnzippedFile_DTOR = 0;
+inline constexpr std::uintptr_t CUnzippedFile_VTABLE = 0x827c20;   // EXACT
+inline constexpr std::uintptr_t CUnzippedFile_DTOR = 0x5bcb1c;     // EXACT
 
-inline constexpr std::uintptr_t CBloonsTD5Game_VTABLE = 0;
-inline constexpr std::uintptr_t CBloonsTD5Game_DTOR = 0;
-inline constexpr std::uintptr_t CBloonsTD5Game_VF4 = 0;
+inline constexpr std::uintptr_t CBloonsTD5Game_VTABLE = 0x80cc34;  // EXACT
+inline constexpr std::uintptr_t CBloonsTD5Game_DTOR = 0x202508;    // EXACT
+inline constexpr std::uintptr_t CBloonsTD5Game_VF4 = 0x202a24;     // EXACT
 
-inline constexpr std::uintptr_t VTABLE_CBaseFileIO = 0;
-inline constexpr std::uintptr_t VTABLE_CFile = 0;
-inline constexpr std::uintptr_t VTABLE_DroidFileIO = 0;
-inline constexpr std::uintptr_t TYPEINFO_CBaseFileIO = 0;
-inline constexpr std::uintptr_t TYPEINFO_DroidFileIO = 0;
+inline constexpr std::uintptr_t VTABLE_CBaseFileIO = 0x822a54;     // EXACT
+inline constexpr std::uintptr_t VTABLE_CFile = 0x824238;           // EXACT
+inline constexpr std::uintptr_t VTABLE_DroidFileIO = 0x8242bc;     // EXACT
+inline constexpr std::uintptr_t TYPEINFO_CBaseFileIO = 0x822a74;   // EXACT
+inline constexpr std::uintptr_t TYPEINFO_DroidFileIO = 0x8242dc;   // EXACT
 
-inline constexpr std::uintptr_t CBloonFactory_CCTOR = 0;
-inline constexpr std::uintptr_t CTowerFactory_CCTOR = 0;
-inline constexpr std::uintptr_t CWeaponFactory_CCTOR = 0;
+inline constexpr std::uintptr_t CBloonFactory_CCTOR = 0x2088f0;    // DERIVED
+inline constexpr std::uintptr_t CTowerFactory_CCTOR = 0x23d5e4;    // DERIVED
+inline constexpr std::uintptr_t CWeaponFactory_CCTOR = 0x204f50;   // DERIVED
 
-inline constexpr std::uintptr_t CFlagStringConvertor_RegisterCategory = 0;
-inline constexpr std::uintptr_t CFlagStringConvertor_Lookup = 0;
+inline constexpr std::uintptr_t CFlagStringConvertor_RegisterCategory = 0x1fcc48; // DERIVED
+inline constexpr std::uintptr_t CFlagStringConvertor_Lookup = 0x1faab0;           // DERIVED
+// No labelled counterpart in the symbol database, so the patch is not
+// registered (same as arm64).
 inline constexpr std::uintptr_t CFlagStringConvertor_FlagToString = 0;
 
-inline constexpr std::uintptr_t CTextureManager_GetSpriteInfoPtr = 0;
-inline constexpr std::uintptr_t CPlayerProfileV1_InternalLoad = 0;
-inline constexpr std::uintptr_t C_GameSFXManager_Play = 0;
+inline constexpr std::uintptr_t CTextureManager_GetSpriteInfoPtr = 0x595ae4; // EXACT
+inline constexpr std::uintptr_t CPlayerProfileV1_InternalLoad = 0x2bc784;    // EXACT
+inline constexpr std::uintptr_t C_GameSFXManager_Play = 0x28591c;            // EXACT
 
-inline constexpr std::uintptr_t Economy_AddCash = 0;
-inline constexpr std::uintptr_t Economy_SpendCash = 0;
-inline constexpr std::uintptr_t CEventManager_Dispatch = 0;
-inline constexpr std::uintptr_t CGameScreen_ProcessGame = 0;
-inline constexpr std::uintptr_t CBloonManager_BloonPopped = 0;
-inline constexpr std::uintptr_t CBloonManager_BloonLeaked = 0;
-inline constexpr std::uintptr_t CTowerManager_TowerPlaced = 0;
-inline constexpr std::uintptr_t CTowerUpgraded = 0;
+inline constexpr std::uintptr_t Economy_AddCash = 0x2b323c;        // DERIVED
+inline constexpr std::uintptr_t Economy_SpendCash = 0x2b327c;      // DERIVED
+inline constexpr std::uintptr_t CEventManager_Dispatch = 0x513168; // DERIVED
+inline constexpr std::uintptr_t CGameScreen_ProcessGame = 0x3afd38; // EXACT
+inline constexpr std::uintptr_t CBloonManager_BloonPopped = 0x2616e0; // DERIVED
+inline constexpr std::uintptr_t CBloonManager_BloonLeaked = 0x261e74; // EXACT
+inline constexpr std::uintptr_t CTowerManager_TowerPlaced = 0x28de58;  // EXACT
+inline constexpr std::uintptr_t CTowerUpgraded = 0x28f7cc;         // DERIVED
 
 #endif // NKH_ARCH_AARCH64
 

@@ -19,9 +19,8 @@ android {
         // for both and picks whichever the device runs. The x86/x86_64 emulator
         // builds of the game are different binaries and are not supported.
         //
-        // The mod hooks currently carry an address table for arm64-v8a only
-        // (see signatures.hpp); on a 32-bit device the game still runs, but mods
-        // are reported as unavailable rather than hooked at wrong addresses.
+        // signatures.hpp carries one address table per ABI, so both are hooked
+        // (see ANDROID_PORT.md §7.7 for how the armeabi-v7a table is derived).
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

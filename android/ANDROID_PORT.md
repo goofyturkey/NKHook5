@@ -116,9 +116,10 @@ cannot be hooked without a disassembly pass on the reference binary.
 
 **One table per ABI.** The game ships two Android ABIs, and they are separate
 binaries: an RVA that is right for arm64-v8a is meaningless for armeabi-v7a.
-`nkhook/signatures.hpp` therefore holds the arm64-v8a table and an empty
-armeabi-v7a one, selected by `__aarch64__`, and `start()` refuses to hook when
-`sig::kArchSupported` is false. Everything below is the **arm64-v8a** table.
+`nkhook/signatures.hpp` therefore holds one table per ABI, selected by
+`__aarch64__`; `start()` refuses to hook when `sig::kArchSupported` is false.
+Everything below is the **arm64-v8a** table; the v7a table is derived and
+maintained as described in §7.7.
 
 Reference binary — **verify before using**:
 
@@ -278,9 +279,9 @@ verifiable without opening the sign-in gated log viewer.
 own `SHARED` target, added alongside the `dobby_static` that `libnkhook.so`
 links; it is unused but harmless).
 
-The APK being universal does not mean mods work on both ABIs — see §3 and
-§7.7. The 32-bit build links a Dobby stub instead of the real library, so it
-ships no `libdobby.so`.
+The APK being universal does not by itself mean mods work on both ABIs — see §3
+and §7.7. Both ABIs are now hooked; the 32-bit build pins a different, older
+Dobby (see §7.7) and therefore ships no `libdobby.so`.
 
 ## 6. Run
 
@@ -344,13 +345,12 @@ Order of likelihood for first-run failure:
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
    there. The hook layer is identical; only the loader's entry point changes.
 
-### 7.7 Why mods are not enabled on armeabi-v7a
+### 7.7 armeabi-v7a: Dobby and the address table
 
-The 32-bit build is compiled and packaged, and the game runs on a 32-bit
-device, but nothing is hooked. Two independent things block it; **both** must be
-solved, and neither can be verified without the v7a binary or a 32-bit device.
+The 32-bit build is compiled, packaged and hooked. Two things had to be solved;
+both are done, and both are re-derivable from the tools in `android/tools/`.
 
-**(a) Dobby has no working ARM32 backend.** Dobby's 2023 refactor
+**(a) Dobby's ARM32 backend.** Dobby's 2023 refactor
 (`jmpews/Dobby@a588a0df35`, "Refactor? Yes") replaced the `CodeBuffer` assembler
 backend with `CodeMemBuffer` and migrated the arm64 and x64 paths — but deleted
 `source/MemoryAllocator/CodeBuffer/` while `core/assembler/assembler-arm.h`
@@ -359,37 +359,68 @@ migrated: `assembler-arm.h` and the ARM relocation code use the *old* API
 (`buffer_`, `SetRealizedAddress`, `GetBufferSize()`, `Copy()`), while
 `trampoline_arm.cc` already uses the *new* one (`CodeMemBuffer::Copy()`, which
 does not exist either). Restoring the deleted header is not enough — the API
-mismatch runs through six files, and it cannot be tested here.
+mismatch runs through six files.
 
-So the v7a build links `cpp/dobby_armv7/dobby_stub.cpp` instead of Dobby (see
-`cpp/dobby_armv7/dobby.h`). `CMakeLists.txt` fetches and patches Dobby only for
-64-bit. `nkhook::start()` returns before installing any hook when
-`sig::kArchSupported` is false, so the stub is never called; it exists to
-satisfy the linker and to make an accidental hook attempt loud.
+So the v7a build does **not** pin master. It pins the last pre-refactor commit,
+`e9fe7fbecae47a2287e761080f8b1133cc22e8fa`, which still carries the complete
+ARM32 path and needs none of the arm64 source patches in
+`cpp/cmake/patch-dobby.cmake` (the `@PAGE`/`@PAGEOFF` closure-bridge fixups are
+Mach-O/ELF-ARM64 only). `CMakeLists.txt` selects on `ANDROID_ABI`; the arm64
+branch is unchanged. The pin has to be a full clone, not `GIT_SHALLOW` — that
+commit is not the tip of any branch, so a shallow fetch cannot resolve it.
 
-Porting Dobby's ARM32 path is a self-contained project if ever wanted: migrate
-`assembler-arm.{h,cc}`, `InstructionRelocation/arm/*`,
-`TrampolineBridge/{Trampoline/trampoline_arm.cc,ClosureTrampolineBridge/arm/*}`
-and `core/codegen/codegen-arm.cc` onto `CodeMemBuffer`, then drop the
-`if(ANDROID_ABI STREQUAL "armeabi-v7a")` branch in `CMakeLists.txt`.
+`dobby_static` is what `libnkhook.so` links; Dobby's own `SHARED` target fails
+to link for ARM32 and is not used. The v7a build therefore ships no
+`libdobby.so`, unlike arm64.
 
-**(b) There is no address table for the v7a binary.** No symbol database exists
-for it (`btd5-Decomp` recovered arm64 only) and the APK is not redistributable.
-Once the v7a `libnative.so` is available, the table is derived the same way the
-arm64 one was:
+**(b) The address table.** `btd5-Decomp` recovered arm64 only, so the v7a table
+is derived by matching the v7a binary against the arm64 one. All three signals
+live in `android/tools/`:
 
-1. **Get `lib/armeabi-v7a/libnative.so`** out of the installed game's split APK
-   (`split_config.armeabi_v7a.apk`). It cannot be committed — derive the table
-   on a machine that has the game installed.
-2. **Recover symbols** with `btd5-Decomp`'s `tools/` RTTI class-recovery and
-   function-naming scripts. The class set is identical, so every name in the
-   arm64 table has a v7a counterpart; only the addresses differ.
-3. **Paste them into `signatures.hpp`'s `#else` branch**, replacing the zeros,
-   and set `kArchSupported = true`.
-4. **Re-derive the two non-symbol values**: `kLibNativeSize` (the file size)
-   and `kLibNativeBuildId` (the `NT_GNU_BUILD_ID` note, which is what
-   `verifyLibNative` compares — as a prefix, so a truncated note is fine).
-   `kLibNativeSha256` is the file hash and is not used by the guard.
+* `arm32-vtables.py` walks the v7a `.data.rel.ro` and prints every vtable's
+  address, `offset_to_top`, typeinfo and slots. Joining that against
+  `btd5-Decomp`'s `vtables.csv` on (class, slot) — **primary vtable only**
+  (`offset_to_top == 0`); a multiply-derived class reuses slot numbers in its
+  secondary vtables for unrelated functions — gives an exact arm64 ↔ v7a pair
+  per virtual function. 1,416 vtables have a readable RTTI name.
+* `name-transfer.py` scans every v7a function's literal pool for a rodata
+  string containing a `Class::Method(` token and matches it against
+  `functions.csv`. The v7a binary still contains the pretty-function strings
+  (`"IFile *CBaseFileIO::OpenFile(const std::string &, …)"`), so any function
+  that logs or asserts under its own name is named exactly. 366 unambiguous
+  matches.
+* `derive-v7a-table.py` merges the two into ~3,800 exact anchors, interpolates
+  between the bracketing anchors for anything uncovered, and snaps to the
+  nearest `.ARM.exidx` function start. `thumb-emulate.py` resolves the
+  `ldr rX,[pc,#imm]` + `add rX,pc` idiom so a candidate can be checked by
+  disassembling it: the right vtable installed, the right name string
+  referenced, or the right tail-call target.
+
+Run it (`capstone` is the only dependency — `pip install capstone`; the two
+CSVs come from `btd5-Decomp`'s `btd5/symbols/android-4.8/`):
+
+```bash
+python3 android/tools/derive-v7a-table.py \
+    /path/to/libnative_v7a.so functions.csv vtables.csv
+```
+
+The output is the `#else` branch of `signatures.hpp`. Entries are tagged
+`EXACT` (anchor) or `DERIVED` (interpolated, then confirmed by disassembly);
+every `DERIVED` value in the committed table was confirmed that way — e.g.
+`CBaseFileIO_CCTOR` installs the `CBaseFileIO` vtable, `Economy_SpendCash`
+computes `max(cash - d, 0)` and tail-calls `CEventManager::Dispatch`, and
+`CFlagStringConvertor_Lookup` is the only binary-search-and-compare routine
+between the two anchors around it.
+
+The v7a `libnative.so` itself must not be committed — it is the game's
+copyrighted binary. Derive on a machine that has the game installed.
+
+Also re-derived, both from the binary rather than the ABI:
+
+* `kLibNativeSize` — the file size, 8,685,808.
+* `kLibNativeBuildId` — the `NT_GNU_BUILD_ID` note, which is what
+  `verifyLibNative` compares (as a prefix, so a truncated note is fine).
+  `kLibNativeSha256` is the file hash and is not used by the guard.
 
 These already follow from the ABI rather than the binary, so they need no
 re-deriving:

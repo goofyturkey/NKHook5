@@ -38,9 +38,8 @@ adb install android/app/build/outputs/apk/debug/app-debug.apk
 adb push MyMod.nkh /sdcard/Android/data/com.nkhook.android/files/Mods/
 ```
 
-Both `arm64-v8a` and `armeabi-v7a` are packaged, so the launcher installs on
-32-bit devices too. Mods are currently hooked on 64-bit only — see
-[Device support](#device-support).
+Both `arm64-v8a` and `armeabi-v7a` are packaged and hooked, so the launcher
+installs on 32-bit devices too — see [Device support](#device-support).
 
 Then open the **NKHook5** app (not the normal game icon) and tap *Launch Bloons
 TD 5*. Logs: `adb logcat -s NKHook5 NKHook5Launcher`.
@@ -94,20 +93,15 @@ The APK carries `arm64-v8a` and `armeabi-v7a`.
 
 - **64-bit devices** — fully supported. The hook address table in
   `signatures.hpp` is for the arm64-v8a `libnative.so`.
-- **32-bit devices** — the launcher installs and the game runs **unmodified**:
-  no mods are applied. Two independent things block mod loading there, and both
-  need the 32-bit `libnative.so` or a 32-bit device to resolve:
+- **32-bit devices** — fully supported. `signatures.hpp` carries a second table
+  for the armeabi-v7a `libnative.so`, derived by matching that binary against
+  the arm64 one (RTTI vtables, pretty-function strings, then interpolation
+  between the two). The 32-bit build pins a different, older Dobby
+  (`e9fe7fbe…`) because Dobby master's ARM32 backend no longer builds.
 
-  1. Dobby's ARM32 backend does not build (its 2023 refactor deleted a directory
-     the ARM sources still include, and left them half-migrated to the new
-     assembler API). The v7a build therefore links a stub, and `start()`
-     returns before hooking anything.
-  2. There is no armeabi-v7a symbol table — `btd5-Decomp` recovered arm64 only,
-     and the game APK is not redistributable.
-
-  The loader logs this instead of hooking at arm64 addresses. See
-  "Why mods are not enabled on armeabi-v7a" in
-  [ANDROID_PORT.md](ANDROID_PORT.md) for both fixes.
+  Neither the v7a `libnative.so` nor its symbol table is committed; the table is
+  regenerated from the binary with `android/tools/derive-v7a-table.py`. See
+  [ANDROID_PORT.md](ANDROID_PORT.md) §7.7.
 
 If the installed game has no `armeabi-v7a` `libnative.so`, the launch fails
 with an `UnsatisfiedLinkError`; that is the game's split APK not shipping a

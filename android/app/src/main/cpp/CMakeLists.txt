@@ -20,15 +20,28 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
-# Dobby is only built for 64-bit. Its ARM32 backend does not compile -- see
-# cpp/dobby_armv7/dobby.h -- and the v7a loader never hooks anyway, so the
-# 32-bit build links a stub instead of the real library.
+# Dobby -- ARM32 inline hooking for the 32-bit build.
+#
+# Master no longer carries a working ARM32 backend: the 2023 CodeMemBuffer
+# refactor (jmpews/Dobby a588a0df35) deleted source/MemoryAllocator/CodeBuffer/
+# and migrated arm64/x64, leaving core/assembler/assembler-arm.h and the ARM
+# relocation/trampoline sources on the old API. So 32-bit builds pin the last
+# pre-refactor commit, which still has the complete ARM32 path. It needs no
+# source patches (the @PAGE closure-bridge fixups only affect arm64).
 if(ANDROID_ABI STREQUAL "armeabi-v7a")
-    add_library(dobby_static STATIC dobby_armv7/dobby_stub.cpp)
-    target_include_directories(dobby_static PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/dobby_armv7
+    # No GIT_SHALLOW: this commit is not the tip of any branch, so a shallow
+    # clone cannot resolve it.
+    FetchContent_Declare(
+        dobby
+        GIT_REPOSITORY https://github.com/jmpews/Dobby.git
+        GIT_TAG        e9fe7fbecae47a2287e761080f8b1133cc22e8fa
     )
-    target_link_libraries(dobby_static PUBLIC log)
+    set(DOBBY_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+    set(DOBBY_BUILD_TEST OFF CACHE BOOL "" FORCE)
+    # NearBranch pulls in an arm64-only trampoline; harmless (it is compiled
+    # out) but pointless for a 32-bit build.
+    set(NearBranch OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(dobby)
 else()
 
 # Dobby -- ARM64 inline hooking (replaces PolyHook2/Zydis, which are x86-only).
