@@ -23,16 +23,25 @@ object JavaTrace {
     private var started = false
     private var file: File? = null
 
-    /** Start (and on the first call in this process, reset) the trace. */
+    /** Open the trace (once per process). Appends; never clears by itself. */
     fun start(context: Context) {
-        if (!started) {
-            started = true
-            runCatching { file(context).delete() }
-        }
+        if (!started) started = true
         if (file == null) {
             val dir = context.getExternalFilesDir(null) ?: context.filesDir
             file = File(dir, FILE)
         }
+    }
+
+    /**
+     * Clear the trace for a fresh launch.
+     *
+     * Deliberately *not* done on process start: after a crash the launcher is
+     * the thing the user reopens, and wiping there would destroy the evidence
+     * of the run that just died. Clearing happens when Launch is pressed.
+     */
+    fun reset(context: Context) {
+        start(context)
+        runCatching { file?.delete() }
     }
 
     fun log(msg: String) {

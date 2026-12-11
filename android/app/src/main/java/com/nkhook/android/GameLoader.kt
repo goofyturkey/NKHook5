@@ -75,6 +75,7 @@ object GameLoader {
             return false
         }
         JavaTrace.log("prepare: step 1 ok")
+        gameAssets = assetManager
 
         // 2. Load the game's native library (and its dependencies).
         JavaTrace.log("prepare: step 2 begin")

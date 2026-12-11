@@ -582,6 +582,15 @@ methods belongs to the ads backend class (the candidate class-name strings in
 `com/ninjakiwi/AmazonStore`, `com/ninjakiwi/NoStore`); its owner is not yet
 pinned, and `Stubs.kt` currently satisfies those up-calls with plain no-ops.
 
+`nativeLoad` is worth calling out: its second parameter is declared `Object`,
+but libnative passes it straight to `AAssetManager_fromJava`, which reads
+`AssetManager.mObject` off it. The rehosted activity must therefore be handed
+the **game's** `AssetManager` (`GameLoader.gameAssetManager()`, reflected from
+the installed package), not `activity.getAssets()` and not the activity itself
+— `GetIntField` on an `Activity` with an `AssetManager` field ID is a fatal
+CheckJNI field access, which is an ART `LOG(FATAL)` and a SIGABRT. This was the
+armv7 startup crash.
+
 The class-name strings present in the binary are exactly: `MainActivity`,
 `Store`, `Store$Order`, `Store$Product`, `GoogleStore`, `AmazonStore`,
 `NoStore`, `LicenseChecker`, `GoogleLicenseChecker`, `PlayServicesInterface`,

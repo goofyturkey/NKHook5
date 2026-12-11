@@ -148,6 +148,25 @@ class MainActivity : Activity() {
             }
         })
 
+        root.addView(Button(this).apply {
+            text = "Capture logcat"
+            setOnClickListener {
+                Logcat.capture(this@MainActivity, force = true)
+                Toast.makeText(
+                    this@MainActivity, "Logcat captured", Toast.LENGTH_SHORT
+                ).show()
+            }
+        })
+
+        root.addView(Button(this).apply {
+            text = "View logcat"
+            setOnClickListener {
+                LogViewer.show(
+                    this@MainActivity, Logcat.file(this@MainActivity), "logcat"
+                )
+            }
+        })
+
         root.addView(TextView(this).apply {
             text = "Log file: ${GameLoader.logFile(this@MainActivity).absolutePath}\n" +
                    "Open it with View log (long-press the text to copy), or save a\n" +
@@ -161,6 +180,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        // Coming back to the launcher after a crash is the moment the abort
+        // reason is still in the buffer.
+        Logcat.capture(this)
     }
 
     private fun refresh() {
@@ -208,6 +230,10 @@ class MainActivity : Activity() {
     }
 
     private fun launch() {
+        // A new launch gets a fresh trace; the previous run's trace is left
+        // alone so a crash can still be read back afterwards.
+        JavaTrace.reset(this)
+        JavaTrace.log("launch: starting the game activity")
         try {
             startActivity(Intent(this, GameActivity::class.java))
         } catch (e: Exception) {

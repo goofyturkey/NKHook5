@@ -114,7 +114,14 @@ class MainActivity : Activity() {
         sv.holder.setFormat(PixelFormat.TRANSLUCENT)
         sv.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
-                nativeLoad(this@MainActivity, this@MainActivity)
+                // nativeLoad's second argument must be an AssetManager, not the
+                // activity: libnative feeds it straight to
+                // AAssetManager_fromJava, which reads AssetManager.mObject. It
+                // has to be the *game's* AssetManager (reflected by GameLoader),
+                // otherwise the engine cannot open Assets/BTD5.jet.
+                val am = com.nkhook.android.GameLoader.gameAssetManager() ?: assets
+                com.nkhook.android.JavaTrace.log("surfaceCreated: nativeLoad")
+                nativeLoad(this@MainActivity, am)
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
