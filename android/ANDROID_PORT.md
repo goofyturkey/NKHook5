@@ -391,10 +391,19 @@ Order of likelihood for first-run failure:
 A native fault in a hook kills the process, and `adb logcat` is not always
 available, so the port carries its own reporting:
 
-* **`NKHook.setLogPath`** (`cpp/nkhook/log.cpp`) opens `<filesDir>/nkhook5.log`
-  and mirrors every `NKH_LOG*` line to it with `write(2)`, flushed per line.
-  The launcher's **View log** button shows the file; the path is printed on the
-  launcher screen.
+* **`NKHook.setLogPath`** (`cpp/nkhook/log.cpp`) opens `nkhook5.log` in the
+  app's **external** files dir (`getExternalFilesDir(null)`, falling back to
+  internal storage) and mirrors every `NKH_LOG*` line to it with `write(2)`,
+  flushed per line. Internal storage is not reachable from a file manager or
+  over MTP on current Android, which is why the external dir is the primary
+  target. The crash handler also falls back to deriving the package name from
+  `/proc/self/cmdline` and opening the same file if `setLogFile` was never
+  called or failed.
+* The launcher's **View log** shows the file in a dialog whose text is
+  selectable (`setTextIsSelectable`), with **Copy** (clipboard), **Share**
+  (`ACTION_SEND`) and a separate **Save log to Downloads** button
+  (`MediaStore.Downloads` on API 29+) so the report can leave the device
+  without a cable. The path is printed on the launcher screen.
 * **Crash handler** (`cpp/nkhook/crash.cpp`) is installed from `JNI_OnLoad`. On
   `SIGSEGV`/`SIGBUS`/`SIGILL`/`SIGABRT`/`SIGFPE` it appends the signal, the
   faulting address (`siginfo->si_addr`), the PC/LR/SP — each resolved against

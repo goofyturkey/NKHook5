@@ -20,8 +20,21 @@ import java.nio.ByteOrder
 object GameLoader {
     private const val TAG = "NKHook5Launcher"
 
-    /** Where the native loader writes its diagnostics (see NKHook.setLogPath). */
-    fun logFile(context: Context): File = File(context.filesDir, "nkhook5.log")
+    /**
+     * Where the native loader writes its diagnostics (see NKHook.setLogPath).
+     *
+     * The app's external files dir is preferred: unlike internal storage it is
+     * reachable from a file manager and over MTP/USB, so the log can be read
+     * off the device without root. Falls back to internal storage when
+     * external storage is unavailable (unmounted, or a device without it).
+     */
+    fun logFile(context: Context): File {
+        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+        val file = File(dir, "nkhook5.log")
+        // Make sure the native open() cannot fail on a missing directory.
+        file.parentFile?.mkdirs()
+        return file
+    }
 
     /**
      * @param hookEnabled false runs the game with no hooks at all, to tell a
@@ -41,6 +54,13 @@ object GameLoader {
             return false
         }
         Log.i(TAG, "logging to ${logFile(context).absolutePath}")
+        // set_log_file() opens with O_CREAT, so the file must exist immediately.
+        // If it does not, the native side could not open it (bad path, no
+        // permission, unmounted volume) and every diagnostic would be lost.
+        val log = logFile(context)
+        if (!log.exists()) {
+            Log.e(TAG, "the native loader could not create ${log.absolutePath}")
+        }
 
         // 1. Make the game's assets resolvable. Without this the loader cannot
         //    reach Assets/BTD5.jet at all.

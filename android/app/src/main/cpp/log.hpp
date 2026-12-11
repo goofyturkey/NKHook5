@@ -30,6 +30,11 @@ void crash_log(const char* line);
 // where the report went.
 const char* log_file_path();
 
+// Fallback used by the crash handler when set_log_file() was never called or
+// failed: derive the package name from /proc/self/cmdline and open the log in
+// the app's external files dir. Returns true if that produced an open file.
+bool set_default_log_file();
+
 } // namespace nkhook
 
 #define NKH_LOGD(...) ::nkhook::log_emit(ANDROID_LOG_DEBUG, __VA_ARGS__)

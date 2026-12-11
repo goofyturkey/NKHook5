@@ -108,9 +108,24 @@ class MainActivity : Activity() {
             }
         })
 
+        root.addView(Button(this).apply {
+            text = "Save log to Downloads"
+            setOnClickListener {
+                val ok = LogViewer.saveToDownloads(
+                    this@MainActivity, GameLoader.logFile(this@MainActivity)
+                )
+                Toast.makeText(
+                    this@MainActivity,
+                    if (ok) "Saved to Downloads" else "Could not save the log",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        })
+
         root.addView(TextView(this).apply {
             text = "Log file: ${GameLoader.logFile(this@MainActivity).absolutePath}\n" +
-                   "Copy it after a crash -- it records the faulting address."
+                   "Open it with View log (long-press the text to copy), or save a\n" +
+                   "copy to Downloads. After a crash it records the faulting address."
         })
 
         setContentView(root)
