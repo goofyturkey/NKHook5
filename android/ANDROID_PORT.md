@@ -273,13 +273,14 @@ as an artifact and posts a `::notice` annotation listing the packaged `lib/`
 entries and the `aapt` package/version/native-code lines, so a green run is
 verifiable without opening the sign-in gated log viewer.
 
-`app-debug.apk` contains `lib/<abi>/libnkhook.so`, `libdobby.so` and
-`liblauncherfix.so` for **both** `arm64-v8a` and `armeabi-v7a`. `libdobby.so` is
-Dobby's own `SHARED` target, which its CMakeLists adds alongside `dobby_static`
-(the one `libnkhook.so` links); it is unused but harmless.
+`app-debug.apk` contains `lib/<abi>/libnkhook.so` and `liblauncherfix.so` for
+**both** `arm64-v8a` and `armeabi-v7a`, plus `lib/arm64-v8a/libdobby.so` (Dobby's
+own `SHARED` target, added alongside the `dobby_static` that `libnkhook.so`
+links; it is unused but harmless).
 
 The APK being universal does not mean mods work on both ABIs — see §3 and
-§7.7.
+§7.7. The 32-bit build links a Dobby stub instead of the real library, so it
+ships no `libdobby.so`.
 
 ## 6. Run
 
@@ -343,18 +344,45 @@ Order of likelihood for first-run failure:
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
    there. The hook layer is identical; only the loader's entry point changes.
 
-### 7.7 Adding the armeabi-v7a table
+### 7.7 Why mods are not enabled on armeabi-v7a
 
-The 32-bit build is compiled, packaged and runs the game, but its hook table is
-empty. Filling it in is mechanical once the v7a binary exists:
+The 32-bit build is compiled and packaged, and the game runs on a 32-bit
+device, but nothing is hooked. Two independent things block it; **both** must be
+solved, and neither can be verified without the v7a binary or a 32-bit device.
+
+**(a) Dobby has no working ARM32 backend.** Dobby's 2023 refactor
+(`jmpews/Dobby@a588a0df35`, "Refactor? Yes") replaced the `CodeBuffer` assembler
+backend with `CodeMemBuffer` and migrated the arm64 and x64 paths — but deleted
+`source/MemoryAllocator/CodeBuffer/` while `core/assembler/assembler-arm.h`
+still includes `code_buffer_arm.h` from it. The ARM sources are left half
+migrated: `assembler-arm.h` and the ARM relocation code use the *old* API
+(`buffer_`, `SetRealizedAddress`, `GetBufferSize()`, `Copy()`), while
+`trampoline_arm.cc` already uses the *new* one (`CodeMemBuffer::Copy()`, which
+does not exist either). Restoring the deleted header is not enough — the API
+mismatch runs through six files, and it cannot be tested here.
+
+So the v7a build links `cpp/dobby_armv7/dobby_stub.cpp` instead of Dobby (see
+`cpp/dobby_armv7/dobby.h`). `CMakeLists.txt` fetches and patches Dobby only for
+64-bit. `nkhook::start()` returns before installing any hook when
+`sig::kArchSupported` is false, so the stub is never called; it exists to
+satisfy the linker and to make an accidental hook attempt loud.
+
+Porting Dobby's ARM32 path is a self-contained project if ever wanted: migrate
+`assembler-arm.{h,cc}`, `InstructionRelocation/arm/*`,
+`TrampolineBridge/{Trampoline/trampoline_arm.cc,ClosureTrampolineBridge/arm/*}`
+and `core/codegen/codegen-arm.cc` onto `CodeMemBuffer`, then drop the
+`if(ANDROID_ABI STREQUAL "armeabi-v7a")` branch in `CMakeLists.txt`.
+
+**(b) There is no address table for the v7a binary.** No symbol database exists
+for it (`btd5-Decomp` recovered arm64 only) and the APK is not redistributable.
+Once the v7a `libnative.so` is available, the table is derived the same way the
+arm64 one was:
 
 1. **Get `lib/armeabi-v7a/libnative.so`** out of the installed game's split APK
-   (`split_config.armeabi_v7a.apk`). It is not redistributable, so it cannot be
-   committed — derive the table on a machine that has the game installed.
-2. **Recover symbols.** The arm64 table came from `btd5-Decomp`'s
-   `btd5/symbols/android-4.8/*.csv`, produced by the RTTI class-recovery and
-   function-naming scripts in that repository's `tools/`. Run the same pipeline
-   against the v7a library. The class set is identical, so every name in the
+   (`split_config.armeabi_v7a.apk`). It cannot be committed — derive the table
+   on a machine that has the game installed.
+2. **Recover symbols** with `btd5-Decomp`'s `tools/` RTTI class-recovery and
+   function-naming scripts. The class set is identical, so every name in the
    arm64 table has a v7a counterpart; only the addresses differ.
 3. **Paste them into `signatures.hpp`'s `#else` branch**, replacing the zeros,
    and set `kArchSupported = true`.
@@ -363,18 +391,24 @@ empty. Filling it in is mechanical once the v7a binary exists:
    `verifyLibNative` compares — as a prefix, so a truncated note is fine).
    `kLibNativeSha256` is the file hash and is not used by the guard.
 
-Two things do **not** need re-deriving, because they follow from the ABI rather
-than the binary:
+These already follow from the ABI rather than the binary, so they need no
+re-deriving:
 
-- `CUnzippedFile` offsets — the loader already picks the ILP32 prediction
+- `CUnzippedFile` offsets — the loader picks the ILP32 prediction
   (`fileContent = 0x04`, `fileSize = 0x18`, `filePath = 0x1C`) under
   `#if !defined(__LP64__)`, and `probeLayout()` falls back to scanning the
   object if that is wrong.
 - `JET_PASSWORD` — a property of the archive format, shared by both ABIs.
+- `launcher-fix.cpp` reads `DT_PLTREL` and handles ARM32's `REL` relocations
+  instead of assuming `RELA`.
+- `AAssetReader` uses the `*64` entry points so a 32-bit `off_t` cannot
+  overflow on a large `BTD5.jet`.
+- `elf_util.cpp`'s `findVtableReference()` has no ARM32 branch (it returns 0);
+  that helper only serves the not-yet-ported "new file" feature in §8.
 
-`launcher-fix.cpp` already handles ARM32's `REL` relocations (it reads
-`DT_PLTREL` instead of assuming `RELA`), and `AAssetReader` uses the `*64`
-entry points so a 32-bit `off_t` cannot overflow on a large `BTD5.jet`.
+Everything above is compile-checked: all `cpp/**` sources build clean for
+`arm-linux-gnueabihf` (32-bit pointers), which is how the ILP32 paths were
+validated.
 
 ## 8. Fidelity notes / known simplifications
 

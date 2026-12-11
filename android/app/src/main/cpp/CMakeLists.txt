@@ -20,6 +20,17 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+# Dobby is only built for 64-bit. Its ARM32 backend does not compile -- see
+# cpp/dobby_armv7/dobby.h -- and the v7a loader never hooks anyway, so the
+# 32-bit build links a stub instead of the real library.
+if(ANDROID_ABI STREQUAL "armeabi-v7a")
+    add_library(dobby_static STATIC dobby_armv7/dobby_stub.cpp)
+    target_include_directories(dobby_static PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/dobby_armv7
+    )
+    target_link_libraries(dobby_static PUBLIC log)
+else()
+
 # Dobby -- ARM64 inline hooking (replaces PolyHook2/Zydis, which are x86-only).
 # Pinned to the master commit current when this port was written.
 FetchContent_Declare(
@@ -52,6 +63,8 @@ if(NOT nkhook_dobby_patch_result EQUAL 0)
     message(FATAL_ERROR
             "Patching Dobby failed (exit ${nkhook_dobby_patch_result})")
 endif()
+
+endif() # ANDROID_ABI armeabi-v7a
 
 # --- libnkhook -------------------------------------------------------------
 add_library(nkhook SHARED

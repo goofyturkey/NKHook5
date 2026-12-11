@@ -104,14 +104,15 @@ class MainActivity : Activity() {
         val supported = installed &&
                 GamePackageUtils.getGameVersionCode(pm) == Constants.SUPPORTED_VERSION_CODE
 
-        // The hook address table currently covers arm64-v8a only. On a 32-bit
-        // device the game still runs, but mods are not applied -- say so rather
-        // than letting the user wonder why nothing changed.
+        // Mod hooks are arm64-v8a only: the 32-bit build links a Dobby stub and
+        // has no address table. On a 32-bit device the game still runs, but
+        // mods are not applied -- say so rather than letting the user wonder
+        // why nothing changed.
         val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: ""
         val abiNote = when {
             primaryAbi == "arm64-v8a" -> "64-bit device ✓"
             primaryAbi == "armeabi-v7a" ->
-                "32-bit device: the game runs, but mods are not yet mapped for " +
+                "32-bit device: the game runs, but mods are not available on " +
                 "armeabi-v7a (see ANDROID_PORT.md)"
             else -> primaryAbi
         }

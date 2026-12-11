@@ -94,12 +94,20 @@ The APK carries `arm64-v8a` and `armeabi-v7a`.
 
 - **64-bit devices** — fully supported. The hook address table in
   `signatures.hpp` is for the arm64-v8a `libnative.so`.
-- **32-bit devices** — the launcher installs and the game runs unmodified, but
-  mods are **not** applied yet: the armeabi-v7a build is a different binary with
-  different addresses, and no symbol database for it exists. The loader reports
-  this instead of hooking at the wrong addresses. Filling the table in is a
-  self-contained change — see "Adding the armeabi-v7a table" in
-  [ANDROID_PORT.md](ANDROID_PORT.md).
+- **32-bit devices** — the launcher installs and the game runs **unmodified**:
+  no mods are applied. Two independent things block mod loading there, and both
+  need the 32-bit `libnative.so` or a 32-bit device to resolve:
+
+  1. Dobby's ARM32 backend does not build (its 2023 refactor deleted a directory
+     the ARM sources still include, and left them half-migrated to the new
+     assembler API). The v7a build therefore links a stub, and `start()`
+     returns before hooking anything.
+  2. There is no armeabi-v7a symbol table — `btd5-Decomp` recovered arm64 only,
+     and the game APK is not redistributable.
+
+  The loader logs this instead of hooking at arm64 addresses. See
+  "Why mods are not enabled on armeabi-v7a" in
+  [ANDROID_PORT.md](ANDROID_PORT.md) for both fixes.
 
 If the installed game has no `armeabi-v7a` `libnative.so`, the launch fails
 with an `UnsatisfiedLinkError`; that is the game's split APK not shipping a
