@@ -160,34 +160,54 @@ object GameLoader {
         else
             Triple(u32(0x1C), u16(0x2A), u16(0x2C))
 
-        var dynOff = 0L
+        // PT_LOAD segments, used to turn the vaddrs in the dynamic table back
+        // into file offsets. A stripped library has no section headers, so the
+        // program headers are the only mapping available.
+        if (phOff + phnum.toLong() * phentsize > bytes.size) return emptyList()
+        val loads = mutableListOf<Triple<Long, Long, Long>>() // vaddr, offset, filesz
+        var dynVa = 0L
         for (i in 0 until phnum) {
             val base = (phOff + i * phentsize).toInt()
-            if (u32(base) == 2L) { // PT_DYNAMIC
-                dynOff = if (is64) u64(base + 0x08) else u32(base + 0x08)
-                break
+            val pType = u32(base)
+            if (pType == 1L) { // PT_LOAD
+                val off = if (is64) u64(base + 0x08) else u32(base + 0x04)
+                val va = if (is64) u64(base + 0x10) else u32(base + 0x08)
+                val sz = if (is64) u64(base + 0x20) else u32(base + 0x10)
+                loads.add(Triple(va, off, sz))
+            } else if (pType == 2L) { // PT_DYNAMIC
+                dynVa = if (is64) u64(base + 0x10) else u32(base + 0x08)
             }
         }
-        if (dynOff == 0L) return emptyList()
+        if (dynVa == 0L) return emptyList()
+
+        fun v2o(va: Long): Long? {
+            for ((v, o, sz) in loads) {
+                if (va >= v && va < v + sz) return o + (va - v)
+            }
+            return null
+        }
+
+        val dynOff = v2o(dynVa) ?: return emptyList()
 
         var strtab = 0L
         val needed = mutableListOf<String>()
         var off = dynOff
-        while (true) {
+        while (off + (if (is64) 16 else 8) <= bytes.size) {
             val tag = if (is64) u64(off.toInt()) else u32(off.toInt())
-            val val_ = if (is64) u64(off.toInt() + 8) else u32(off.toInt() + 4)
+            val value = if (is64) u64(off.toInt() + 8) else u32(off.toInt() + 4)
             if (tag == 0L) break
-            if (tag == 11L) strtab = val_          // DT_STRTAB
-            if (tag == 1L) needed.add(val_.toString()) // DT_NEEDED (offset into strtab)
+            if (tag == 5L) strtab = value            // DT_STRTAB (vaddr)
+            if (tag == 1L) needed.add(value.toString()) // DT_NEEDED (strtab offset)
             off += if (is64) 16 else 8
         }
         if (strtab == 0L || needed.isEmpty()) return emptyList()
 
         // Resolve string offsets to names.
+        val strtabOff = v2o(strtab) ?: return emptyList()
         return needed.mapNotNull { so ->
             val idx = so.toLongOrNull() ?: return@mapNotNull null
-            val start = strtab + idx
-            if (start >= bytes.size) return@mapNotNull null
+            val start = strtabOff + idx
+            if (start < 0 || start >= bytes.size) return@mapNotNull null
             var end = start.toInt()
             while (end < bytes.size && bytes[end] != 0.toByte()) end++
             String(bytes, start.toInt(), end - start.toInt())
