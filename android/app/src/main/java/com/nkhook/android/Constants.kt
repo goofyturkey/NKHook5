@@ -15,11 +15,15 @@ object Constants {
     const val MODS_DIRNAME = "Mods"
 
     /**
-     * The mod archive extension. A mod is a zip with `modinfo.json` at the root
-     * and asset entries under `Assets/<Bin>/...` -- the same layout the Windows
-     * loader and DevKit produce, only renamed.
+     * The canonical mod archive extension: a zip with `modinfo.json` at the
+     * root and asset entries under `Assets/<Bin>/...` -- the same layout the
+     * Windows loader and DevKit produce. This is the DevKit's own name for the
+     * format.
      */
     const val MOD_EXTENSION = "nkh"
+
+    /** Extensions the launcher picks up. `.zip` is an alias for the same container. */
+    val MOD_EXTENSIONS = listOf(MOD_EXTENSION, "zip")
 
     /** Asset paths the engine reads relative to the APK assets root. */
     const val JET_PATH = "Assets/BTD5.jet"

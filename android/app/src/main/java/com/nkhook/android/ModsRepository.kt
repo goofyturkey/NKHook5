@@ -16,7 +16,7 @@ object ModsRepository {
 
     data class Mod(val file: File, val name: String, val version: String, val loadOrder: String)
 
-    /** List mod archives (*.nkh) with their info. */
+    /** List mod archives (*.nkh / *.zip) with their info. */
     fun listMods(context: Context): List<Mod> {
         val dir = modsDir(context)
         val out = mutableListOf<Mod>()
@@ -24,7 +24,7 @@ object ModsRepository {
         for (f in files) {
             if (!f.isFile) continue
             val ext = f.extension.lowercase()
-            if (ext != Constants.MOD_EXTENSION) continue
+            if (ext !in Constants.MOD_EXTENSIONS) continue
             var name = f.nameWithoutExtension
             var version = ""
             var order = "ANY"

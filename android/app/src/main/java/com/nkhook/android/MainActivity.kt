@@ -61,8 +61,9 @@ class MainActivity : Activity() {
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setPadding(0, dp(16), 0, dp(4))
         })
+        val modExtensions = Constants.MOD_EXTENSIONS.joinToString(" / ") { ".$it" }
         root.addView(TextView(this).apply {
-            text = "Drop .${Constants.MOD_EXTENSION} mod files in:\n${ModsRepository.modsDir(this@MainActivity)}"
+            text = "Drop $modExtensions mod files in:\n${ModsRepository.modsDir(this@MainActivity)}"
             textSize = 11f
             setPadding(0, 0, 0, dp(8))
         })

@@ -284,7 +284,8 @@ unused but harmless.
 
    A mod is a `.nkh` with `modinfo.json` at the root and asset entries under
    `Assets/<Bin>/…` — the same layout the Windows loader and DevKit produce.
-   `.nkh` is a plain zip; the extension is what the launcher filters on.
+   `.nkh` is a plain zip, and `.zip` is accepted as an alias: the container is
+   identical, so the extension is the only thing the launcher filters on.
 
    The reader is separator-agnostic: the DevKit's `ZipBase::WriteEntry` stores
    entry names with `\` (it rewrites `/`), because on Windows `fs::path::operator/`

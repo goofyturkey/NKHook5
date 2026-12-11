@@ -53,9 +53,17 @@ std::recursive_mutex g_mutex;
 bool g_started = false;
 bool g_modsLoaded = false;
 
-// The one mod archive extension the launcher accepts. Mirrored by
-// Constants.MOD_EXTENSION on the Java side and in android/README.md.
-constexpr const char* kModExtension = ".nkh";
+// The mod archive extensions the launcher accepts. `.nkh` is the canonical
+// NKHook5 format -- it is the DevKit's own name for it -- and `.zip` is taken as
+// an alias because the container is byte-for-byte the same. Mirrored by
+// Constants.MOD_EXTENSIONS on the Java side and documented in android/README.md.
+constexpr const char* kModExtensions[] = {".nkh", ".zip"};
+
+bool isModArchiveName(const std::string& lowerExtension) {
+    for (const char* ext : kModExtensions)
+        if (lowerExtension == ext) return true;
+    return false;
+}
 
 ModuleInfo g_native{};
 zip::Archive g_jet;                 // the game's Assets/BTD5.jet
@@ -229,9 +237,9 @@ void loadMods() {
         if (!entry.is_regular_file()) continue;
         auto ext = entry.path().extension().string();
         for (auto& c : ext) c = (char)tolower((unsigned char)c);
-        if (ext != kModExtension) {
-            NKH_LOGD("ignoring %s: mods must be %s",
-                     entry.path().filename().string().c_str(), kModExtension);
+        if (!isModArchiveName(ext)) {
+            NKH_LOGD("ignoring %s: mods must be .nkh or .zip",
+                     entry.path().filename().string().c_str());
             continue;
         }
         try {
