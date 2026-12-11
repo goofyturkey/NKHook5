@@ -50,7 +50,16 @@ inline constexpr char JET_PASSWORD[] = "Q%_{6#Px]]";
 inline constexpr bool kArchSupported = true;
 
 // --- identity guard -------------------------------------------------------
+// Size of the file. The mapped span is larger by .bss, hence the slop in
+// verifyLibNative().
 inline constexpr std::uint32_t kLibNativeSize = 12016952u;
+// NT_GNU_BUILD_ID, which is what verifyLibNative() actually reads out of the
+// mapped library and compares against. btd5-Decomp records it as
+// b77ff25b0b85415b (the full note is 16 hex chars, so the comparison is a
+// prefix match).
+inline constexpr char kLibNativeBuildId[] = "b77ff25b0b85415b";
+// SHA-256 of the file. Not used by the guard -- kept so the reference binary
+// can still be identified by hand.
 inline constexpr char kLibNativeSha256[] =
     "1bcd20a71877ab25c0a05f0bebfd0ed6addd27c224c2f4b012865f58eb98230a";
 
@@ -147,6 +156,7 @@ inline constexpr std::uintptr_t CTowerUpgraded = 0x441010;
 inline constexpr bool kArchSupported = false;
 
 inline constexpr std::uint32_t kLibNativeSize = 0;
+inline constexpr char kLibNativeBuildId[] = "";
 inline constexpr char kLibNativeSha256[] = "";
 
 inline constexpr std::uintptr_t CBaseFileIO_OpenFile = 0;

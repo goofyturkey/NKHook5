@@ -158,12 +158,23 @@ bool verifyLibNative(const ModuleInfo& mod) {
         NKH_LOGW("libnative.so has no readable build id; continuing unverified");
         return true;
     }
-    if (build != sig::kLibNativeSha256) {
-        NKH_LOGW("libnative.so build id %s != expected %.16s...", build.c_str(),
-                 sig::kLibNativeSha256);
+    // An empty expected value means this ABI has no reference binary recorded
+    // (armeabi-v7a today); there is nothing to compare against.
+    const char* expected = sig::kLibNativeBuildId;
+    const std::size_t expectedLen = std::strlen(expected);
+    if (expectedLen == 0) {
+        NKH_LOGW("no reference build id for this ABI; continuing unverified "
+                 "(build id %s)", build.c_str());
+        return true;
+    }
+    // The recorded build id is a prefix of the full note, so compare prefixes.
+    if (build.size() < expectedLen ||
+        build.compare(0, expectedLen, expected) != 0) {
+        NKH_LOGW("libnative.so build id %s does not start with the expected "
+                 "%s (wrong game version?)", build.c_str(), expected);
         return false;
     }
-    NKH_LOGI("libnative.so verified (build id %.16s...)", build.c_str());
+    NKH_LOGI("libnative.so verified (build id %s)", build.c_str());
     return true;
 }
 

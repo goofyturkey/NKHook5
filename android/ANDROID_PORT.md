@@ -358,11 +358,10 @@ empty. Filling it in is mechanical once the v7a binary exists:
    arm64 table has a v7a counterpart; only the addresses differ.
 3. **Paste them into `signatures.hpp`'s `#else` branch**, replacing the zeros,
    and set `kArchSupported = true`.
-4. **Re-derive the two non-symbol values**: `kLibNativeSize` (the mapped span)
-   and `kLibNativeSha256`. Note that `verifyLibNative` compares the latter
-   against the value `readBuildId` extracts from `NT_GNU_BUILD_ID`, so record
-   whichever of the two that function actually reads — the field name is
-   misleading and the arm64 value has never been checked on device.
+4. **Re-derive the two non-symbol values**: `kLibNativeSize` (the file size)
+   and `kLibNativeBuildId` (the `NT_GNU_BUILD_ID` note, which is what
+   `verifyLibNative` compares — as a prefix, so a truncated note is fine).
+   `kLibNativeSha256` is the file hash and is not used by the guard.
 
 Two things do **not** need re-deriving, because they follow from the ABI rather
 than the binary:
