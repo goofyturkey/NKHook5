@@ -386,6 +386,33 @@ Order of likelihood for first-run failure:
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
    there. The hook layer is identical; only the loader's entry point changes.
 
+### 7.6 Diagnostics: file log, crash report, hook switch
+
+A native fault in a hook kills the process, and `adb logcat` is not always
+available, so the port carries its own reporting:
+
+* **`NKHook.setLogPath`** (`cpp/nkhook/log.cpp`) opens `<filesDir>/nkhook5.log`
+  and mirrors every `NKH_LOG*` line to it with `write(2)`, flushed per line.
+  The launcher's **View log** button shows the file; the path is printed on the
+  launcher screen.
+* **Crash handler** (`cpp/nkhook/crash.cpp`) is installed from `JNI_OnLoad`. On
+  `SIGSEGV`/`SIGBUS`/`SIGILL`/`SIGABRT`/`SIGFPE` it appends the signal, the
+  faulting address (`siginfo->si_addr`), the PC/LR/SP — each resolved against
+  the module map, so `libnative.so+0x1234` is directly comparable with
+  `signatures.hpp` — and a `backtrace()`. It then restores the default handler
+  and re-raises, so Android still writes a tombstone.
+* **Hook switch** (`LauncherSettings.hookEnabled`, the launcher's
+  "Enable mod hooks" checkbox) calls `NKHook.setEnabled(false)`, which makes
+  `start()` resolve and report on `libnative.so` but install nothing. If the
+  game then runs, the fault is in the rehost (the `libnative` + Java-shell
+  rehost), not in a hook; if it still dies, the crash report says where.
+
+`start()` also logs the ABI, pointer width, `libnative` base/size/path, the
+hook targets, and the first 12 `OpenFile` / `FileExists` calls with their paths
+and results, so the log shows which request was in flight when the process died.
+(The Java side's own `Log` lines — `DT_NEEDED` loading, `AssetManager`
+reflection — go to logcat only.)
+
 ### 7.7 armeabi-v7a: Dobby and the address table
 
 The 32-bit build is compiled, packaged and hooked. Two things had to be solved;
@@ -491,6 +518,11 @@ re-deriving:
   overflow on a large `BTD5.jet`.
 - `elf_util.cpp`'s `findVtableReference()` has no ARM32 branch (it returns 0);
   that helper only serves the not-yet-ported "new file" feature in §8.
+- `InterceptEntry` zero-inits (`patch-dobby-arm32.cmake`). Dobby's constructor
+  leaves `relocated_addr` etc. uninitialised, and `DobbyHook` ignores a
+  relocation failure — so a failed relocation would otherwise surface as a call
+  through garbage. `hook.cpp` additionally refuses to install a hook whose
+  trampoline came back null.
 
 Everything above is compile-checked: all `cpp/**` sources build clean for
 `arm-linux-gnueabihf` (32-bit pointers), which is how the ILP32 paths were

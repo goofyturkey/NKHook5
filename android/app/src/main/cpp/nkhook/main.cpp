@@ -14,13 +14,33 @@
 
 static JavaVM* g_vm = nullptr;
 
+namespace nkhook {
+void installCrashHandler();
+}
+
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
     g_vm = vm;
+    nkhook::installCrashHandler();
     NKH_LOGI("libnkhook.so loaded");
     return JNI_VERSION_1_6;
 }
 
 JavaVM* nkhookVm() { return g_vm; }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nkhook_android_NKHook_setLogPath(JNIEnv* env, jclass /*clazz*/,
+                                          jstring path) {
+    const char* p = path ? env->GetStringUTFChars(path, nullptr) : nullptr;
+    nkhook::set_log_file(p);
+    if (p) env->ReleaseStringUTFChars(path, p);
+    NKH_LOGI("file logging started");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nkhook_android_NKHook_setEnabled(JNIEnv* /*env*/, jclass /*clazz*/,
+                                          jboolean enabled) {
+    nkhook::setEnabled(enabled == JNI_TRUE);
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nkhook_android_NKHook_configure(JNIEnv* env, jclass /*clazz*/,

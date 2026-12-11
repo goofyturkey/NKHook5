@@ -16,6 +16,14 @@ bool hook(std::uintptr_t address, void* replacement, void** original) {
         NKH_LOGE("DobbyHook failed at %p (code %d)", (void*)address, r);
         return false;
     }
+    // Dobby ignores a relocation failure inside DobbyHook and still reports
+    // success; the only visible symptom is a null/unset trampoline, which would
+    // fault on the first call through it. Treat that as a failed hook instead.
+    if (original && *original == nullptr) {
+        NKH_LOGE("DobbyHook at %p produced no trampoline (instruction "
+                 "relocation failed); not installing this hook", (void*)address);
+        return false;
+    }
     NKH_LOGD("hooked %p -> %p (trampoline %p)", (void*)address, replacement,
              original ? *original : nullptr);
     return true;

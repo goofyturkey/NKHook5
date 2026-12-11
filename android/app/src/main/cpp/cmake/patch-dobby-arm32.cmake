@@ -55,6 +55,26 @@ nkhook_patch("${LOGGING}"
     "inline Logger *Logger::Shared() {"
     "Logger::Shared inline")
 
+# InterceptEntry's constructor leaves relocated_addr / relocated_size /
+# patched_size / origin_insn_size / thumb_mode uninitialised. DobbyHook ignores
+# the result of GenerateRelocatedCode(), so if instruction relocation ever fails
+# the entry keeps an uninitialised relocated_addr and DobbyHook still returns 0;
+# the caller then calls through garbage. Zero them so the failure is observable
+# as a null trampoline instead of a jump into random memory.
+set(ENTRY "${DOBBY_SOURCE_DIR}/source/InterceptEntry.cpp")
+
+nkhook_patch("${ENTRY}"
+    "InterceptEntry::InterceptEntry(InterceptEntryType type, addr_t address) {\n  this->type = type;\n"
+    "InterceptEntry::InterceptEntry(InterceptEntryType type, addr_t address) {\n  this->type = type;\n  this->relocated_addr = 0;\n  this->relocated_size = 0;\n  this->patched_size = 0;\n  this->origin_insn_size = 0;\n  this->thumb_mode = false;\n"
+    "InterceptEntry initialisation")
+
+file(READ "${ENTRY}" entry_after)
+string(FIND "${entry_after}" "this->relocated_addr = 0;" entry_pos)
+if(entry_pos EQUAL -1)
+    message(FATAL_ERROR
+            "patch-dobby-arm32: ${ENTRY} does not initialise relocated_addr")
+endif()
+
 file(READ "${LOGGING}" logging_after)
 string(FIND "${logging_after}" "inline Logger *Logger::Shared()" logging_pos)
 if(logging_pos EQUAL -1)

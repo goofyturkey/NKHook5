@@ -25,6 +25,11 @@ void configure(const std::string& modsDir, const std::string& dataDir,
 // Resolve libnative and install hooks. Safe to call once.
 bool start();
 
+// Enable/disable hooking. With hooking off, start() still resolves and reports
+// on libnative but installs nothing, so the game runs unmodified -- useful to
+// tell a hook fault apart from a fault in the rehost itself.
+void setEnabled(bool enabled);
+
 // True once start() has installed the hooks.
 bool started();
 

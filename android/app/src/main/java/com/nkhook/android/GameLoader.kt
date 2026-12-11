@@ -20,9 +20,27 @@ import java.nio.ByteOrder
 object GameLoader {
     private const val TAG = "NKHook5Launcher"
 
-    /** @return true when libnative is loaded and the mod loader is hooked. */
-    fun prepare(context: Context, packageInfo: PackageInfo): Boolean {
+    /** Where the native loader writes its diagnostics (see NKHook.setLogPath). */
+    fun logFile(context: Context): File = File(context.filesDir, "nkhook5.log")
+
+    /**
+     * @param hookEnabled false runs the game with no hooks at all, to tell a
+     *   hook fault apart from a fault in the rehost itself.
+     * @return true when libnative is loaded and the mod loader is hooked.
+     */
+    fun prepare(context: Context, packageInfo: PackageInfo, hookEnabled: Boolean): Boolean {
         val appInfo = packageInfo.applicationInfo ?: return false
+
+        // 0. Install the file log and the native crash handler before anything
+        //    else, so a fault in the steps below is still recorded. Loading the
+        //    NKHook object is what pulls in libnkhook.so.
+        try {
+            NKHook.setLogPath(logFile(context).absolutePath)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "libnkhook.so failed to load", e)
+            return false
+        }
+        Log.i(TAG, "logging to ${logFile(context).absolutePath}")
 
         // 1. Make the game's assets resolvable. Without this the loader cannot
         //    reach Assets/BTD5.jet at all.
@@ -54,6 +72,7 @@ object GameLoader {
         modsDir.mkdirs()
         return try {
             NKHook.configure(modsDir.absolutePath, context.filesDir.absolutePath, assetManager)
+            NKHook.setEnabled(hookEnabled)
             val ok = NKHook.start()
             if (!ok) Log.e(TAG, "NKHook.start() refused the game build")
             ok

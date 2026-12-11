@@ -46,9 +46,12 @@ object GamePackageUtils {
      * extractNativeLibs=false the directory does not exist and
      * [GameLoader] falls back to copying the library out of the split APK; the
      * `!/lib/<abi>/` path form is handled there.
+     *
+     * Null when the package manager did not report one (a stub/split-only
+     * install); the caller's fallback then extracts from the APK.
      */
     private fun getNativeLibraryDirectory(appInfo: ApplicationInfo): String =
-        appInfo.nativeLibraryDir
+        appInfo.nativeLibraryDir ?: ""
 
     /**
      * An [AssetManager] that resolves the game's assets.

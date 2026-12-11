@@ -38,3 +38,8 @@ android/local.properties
 android/app/.cxx/
 android/app/build/
 android/build/
+
+# Local analysis scratch: the armeabi-v7a libnative.so and the decomp CSVs the
+# v7a address table is derived from. The game binary is copyrighted and must
+# not be committed; the tools in android/tools/ re-derive everything from it.
+.arena/

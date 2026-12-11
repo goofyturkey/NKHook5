@@ -68,13 +68,24 @@ class MainActivity : Activity() {
             val pkgInfo = packageManager.getPackageInfo(
                 com.nkhook.android.Constants.GAME_PACKAGE, 0
             )
-            if (!com.nkhook.android.GameLoader.prepare(this, pkgInfo)) {
+            val hookEnabled = com.nkhook.android.LauncherSettings.hookEnabled(this)
+            if (!com.nkhook.android.GameLoader.prepare(this, pkgInfo, hookEnabled)) {
                 Log.e("NKHook5", "game/mod loader initialisation failed")
+                // Do not just close: the log file says which step failed, and
+                // without it the failure is indistinguishable from a crash.
+                com.nkhook.android.LogViewer.show(
+                    this, com.nkhook.android.GameLoader.logFile(this),
+                    "NKHook5 could not start"
+                )
                 finish()
                 return
             }
         } catch (e: Exception) {
             Log.e("NKHook5", "could not prepare the game", e)
+            com.nkhook.android.LogViewer.show(
+                this, com.nkhook.android.GameLoader.logFile(this),
+                "NKHook5 could not start"
+            )
             finish()
             return
         }

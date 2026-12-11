@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -80,6 +81,36 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Refresh"
             setOnClickListener { refresh() }
+        })
+
+        root.addView(TextView(this).apply {
+            text = "Diagnostics"
+            textSize = 16f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        })
+
+        root.addView(CheckBox(this).apply {
+            text = "Enable mod hooks"
+            isChecked = LauncherSettings.hookEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                LauncherSettings.setHookEnabled(this@MainActivity, checked)
+                statusText.text = if (checked) "Hooks enabled."
+                else "Hooks disabled: the game will run unmodified, so a crash " +
+                     "then means the rehost itself is at fault, not a hook."
+            }
+        })
+
+        root.addView(Button(this).apply {
+            text = "View log"
+            setOnClickListener {
+                LogViewer.show(this@MainActivity, GameLoader.logFile(this@MainActivity))
+            }
+        })
+
+        root.addView(TextView(this).apply {
+            text = "Log file: ${GameLoader.logFile(this@MainActivity).absolutePath}\n" +
+                   "Copy it after a crash -- it records the faulting address."
         })
 
         setContentView(root)

@@ -104,6 +104,8 @@ endif() # ANDROID_ABI armeabi-v7a
 add_library(nkhook SHARED
     nkhook/main.cpp
     nkhook/loader.cpp
+    nkhook/log.cpp
+    nkhook/crash.cpp
     nkhook/elf_util.cpp
     nkhook/hook.cpp
     nkhook/zip/minizip.cpp

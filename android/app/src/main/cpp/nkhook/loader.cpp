@@ -359,12 +359,26 @@ FileExistsFn g_origFileExists = nullptr;
 // that our own std::string uses -- both sides are compiled against the NDK's
 // libc++ with the same ABI. Reading it through `const std::string&` is
 // therefore layout-safe; we never write through it.
+// The first few file requests are the interesting ones: the crash this port is
+// chasing happens during start-up, before the game window appears. Tracing them
+// (to the file log, unconditionally) shows exactly which request was in flight.
+int g_openCalls = 0;
+int g_existsCalls = 0;
+constexpr int kTraceCalls = 12;
+
 void* openFileHook(void* self, const std::string* path, const void* policy, int mode) {
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    const bool trace = g_openCalls < kTraceCalls;
+    ++g_openCalls;
+    if (trace)
+        NKH_LOGD("OpenFile #%d enter: %s", g_openCalls,
+                 path ? path->c_str() : "(null)");
+
     loadMods();
 
     std::string p = path ? *path : "";
     void* result = g_origOpenFile(self, path, policy, mode);
+    if (trace) NKH_LOGD("OpenFile #%d original -> %p", g_openCalls, result);
 
     if (p.empty()) return result;
 
@@ -411,6 +425,11 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
 bool fileExistsHook(void* self, const std::string* path, const void* policy,
                     void* extra) {
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    const bool trace = g_existsCalls < kTraceCalls;
+    ++g_existsCalls;
+    if (trace)
+        NKH_LOGD("FileExists #%d enter: %s", g_existsCalls,
+                 path ? path->c_str() : "(null)");
     loadMods();
     std::string p = path ? *path : "";
     if (!p.empty() && assets::AssetServer::GetServer()->Has(p)) return true;
@@ -427,9 +446,28 @@ void configure(const std::string& modsDir, const std::string& dataDir,
     NKH_LOGI("configured: mods=%s data=%s", modsDir.c_str(), dataDir.c_str());
 }
 
+namespace {
+bool g_enabled = true;
+}
+
+void setEnabled(bool enabled) {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    g_enabled = enabled;
+    NKH_LOGW("hooking %s", enabled ? "enabled" : "DISABLED (game runs unmodified)");
+}
+
 bool start() {
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
     if (g_started) return true;
+
+    if (!g_enabled) {
+        // Diagnostic mode: no hooks, no asset redirection. The game should run
+        // exactly as it would without NKHook5; if it still dies, the fault is
+        // in the rehost (libnative + the Java shell), not in a hook.
+        NKH_LOGW("hooking disabled; starting the game unmodified");
+        g_started = true;
+        return true;
+    }
 
     if (!sig::kArchSupported) {
         // There is no address table for this ABI, so there is nothing safe to
@@ -441,11 +479,28 @@ bool start() {
         return true;
     }
 
+    const char* abiName =
+#if defined(__arm__)
+        "armeabi-v7a";
+#elif defined(__aarch64__)
+        "arm64-v8a";
+#else
+        "other";
+#endif
+    NKH_LOGI("ABI: %s, pointer width %d, arch table %s", abiName,
+             (int)sizeof(void*) * 8,
+             sig::kArchSupported ? "present" : "MISSING");
+
     if (!findLibNative(g_native)) {
         NKH_LOGE("libnative.so not found in this process");
+        // List what *is* mapped, so a load failure is diagnosable from the log.
+        for (auto& m : enumerateModules())
+            NKH_LOGD("  module %s base=%p size=%zu", m.name.c_str(),
+                     (void*)m.base, m.size);
         return false;
     }
-    NKH_LOGI("libnative.so at %p (size %zu)", (void*)g_native.base, g_native.size);
+    NKH_LOGI("libnative.so at %p (size %zu) path=%s", (void*)g_native.base,
+             g_native.size, g_native.path.c_str());
 
     if (!verifyLibNative(g_native)) {
         NKH_LOGE("libnative.so is not the supported 4.8 build; refusing to hook");
@@ -454,6 +509,10 @@ bool start() {
 
     // Open the game archive up front so the first asset request is fast.
     openJet();
+
+    NKH_LOGI("hook targets: OpenFile=libnative+0x%lx FileExists=libnative+0x%lx",
+             (unsigned long)sig::CBaseFileIO_OpenFile,
+             (unsigned long)sig::CBaseFileIO_FileExists);
 
     if (!hookRva(g_native.base, sig::CBaseFileIO_OpenFile,
                  (void*)&openFileHook, (void**)&g_origOpenFile)) {
