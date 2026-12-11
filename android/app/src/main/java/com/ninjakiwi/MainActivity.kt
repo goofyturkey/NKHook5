@@ -38,22 +38,34 @@ class MainActivity : Activity() {
 
     // ---- native callbacks (registered by libnative's JNI_OnLoad) ----------
 
+    // The set below is the RegisterNatives table recovered from the game's own
+    // libnative.so (24 entries for this class; see ANDROID_PORT.md). A method
+    // the game registers that is missing here makes RegisterNatives fail for
+    // the whole class, so every entry is declared even when nothing calls it.
+    private external fun useImmersiveMode(a: Float, b: Float): Boolean
+    private external fun nativeBackPressed()
     private external fun nativeLoad(activity: MainActivity, obj: Any?)
-    private external fun nativeSurfaceCreated(surface: Surface, width: Int, height: Int)
-    private external fun nativeResize(width: Int, height: Int)
-    private external fun nativeTick()
-    private external fun nativeUnload()
-    private external fun nativeSurfaceDestroyed()
+    private external fun nativeLowMemory(index: Int)
+    private external fun nativeOrientationChanged(orientation: Int)
     private external fun nativePause()
     private external fun nativeResume()
-    private external fun nativeTouchStarted(x: Float, y: Float, pointerId: Int)
+    private external fun nativeResize(width: Int, height: Int)
+    private external fun nativeSurfaceCreated(surface: Surface, width: Int, height: Int)
+    private external fun nativeSurfaceDestroyed()
+    private external fun nativeTick()
     private external fun nativeTouchEnded(x: Float, y: Float, pointerId: Int)
     private external fun nativeTouchCancelled(x: Float, y: Float, pointerId: Int)
     private external fun nativeTouchHeld(x: Float, y: Float, pointerId: Int, moved: Boolean)
+    private external fun nativeTouchStarted(x: Float, y: Float, pointerId: Int)
+    private external fun nativeUnload()
+    private external fun nativeGainedAudioFocus()
+    private external fun nativeLostAudioFocus(focusGained: Boolean)
+    private external fun nativeGetPublicKey(): String
+    private external fun nativeOnActivityResult(requestCode: Int, resultCode: Int, intent: Intent?)
+    private external fun nativeNotificationReceived(flag: Boolean)
+    private external fun nativeDeepLinkURI(uri: String?)
     private external fun nativeInputKeyDown(keyCode: Int, metaState: Int)
     private external fun nativeInputKeyUp(keyCode: Int, metaState: Int)
-    private external fun nativeGainedAudioFocus()
-    private external fun nativeLostAudioFocus()
     private external fun nativeLicenseResult(result: Int, reason: Int)
     private external fun nativeRVAvailability(available: Boolean)
 
@@ -61,6 +73,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.nkhook.android.JavaTrace.start(this)
+        com.nkhook.android.JavaTrace.log("game activity onCreate")
         com.nkhook.android.NKLog.i(
             "NKHook5", "game activity onCreate (package ${packageName})"
         )
@@ -196,8 +210,6 @@ class MainActivity : Activity() {
     fun isNetworkAvailable(): Boolean = false
 
     fun hasNetworkConnection(): Boolean = false
-
-    fun useImmersiveMode(a: Float, b: Float): Boolean = true
 
     fun hasClipboardTextEntry(): Int = 0
 

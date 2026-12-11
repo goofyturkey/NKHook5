@@ -19,10 +19,11 @@
 // expects (the tombstone is still produced).
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <ucontext.h>
-#include <unwind.h>
 #include <unistd.h>
+#include <unwind.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -66,6 +67,42 @@ _Unwind_Reason_Code collectFrame(_Unwind_Context* ctx, void* rawArgs) {
     return _URC_NO_REASON;
 }
 
+// Append the library part of /proc/self/maps. Which modules are mapped at the
+// moment of the fault is often the fastest way to place it: a report without
+// libnative.so is a fault in the rehost/setup, one with it is a fault in the
+// game or in a hook. open/read/write only, so it is safe in a signal handler.
+void dumpModules() {
+    int fd = ::open("/proc/self/maps", O_RDONLY);
+    if (fd < 0) return;
+
+    char buf[4096];
+    char line[320];
+    std::size_t lineLen = 0;
+    int lines = 0;
+    for (;;) {
+        ssize_t n = ::read(fd, buf, sizeof(buf));
+        if (n <= 0) break;
+        for (ssize_t i = 0; i < n; ++i) {
+            char c = buf[i];
+            if (c == '\n') {
+                line[lineLen] = 0;
+                if (lines < 160 && std::strstr(line, ".so")) {
+                    ++lines;
+                    nkhook::crash_log(line);
+                }
+                lineLen = 0;
+            } else if (lineLen + 1 < sizeof(line)) {
+                line[lineLen++] = c;
+            }
+        }
+    }
+    if (lineLen) {
+        line[lineLen] = 0;
+        if (lines < 160 && std::strstr(line, ".so")) nkhook::crash_log(line);
+    }
+    ::close(fd);
+}
+
 void handler(int sig, siginfo_t* si, void* rawUc) {
     const char* name = "SIGUNKNOWN";
     switch (sig) {
@@ -104,9 +141,10 @@ void handler(int sig, siginfo_t* si, void* rawUc) {
     // si_code distinguishes an abort raised by abort() (SI_TKILL) from a fatal
     // signal delivered by another route, and si_pid/si_uid say who sent it.
     std::snprintf(line, sizeof(line),
-                  "=== CRASH %s: fault=%p pc=%s lr=%s sp=%p si_code=%d ===",
+                  "=== CRASH %s: fault=%p pc=%s lr=%s sp=%p si_code=%d pid=%d uid=%d ===",
                   name, reinterpret_cast<void*>(fault), pcDesc, lrDesc,
-                  reinterpret_cast<void*>(sp), si ? si->si_code : -1);
+                  reinterpret_cast<void*>(sp), si ? si->si_code : -1,
+                  si ? si->si_pid : -1, si ? si->si_uid : -1);
     nkhook::crash_log(line);
 
     BacktraceArgs bt;
@@ -118,6 +156,8 @@ void handler(int sig, siginfo_t* si, void* rawUc) {
         std::snprintf(line, sizeof(line), "    #%02d %s", i, desc);
         nkhook::crash_log(line);
     }
+    nkhook::crash_log("=== mapped libraries ===");
+    dumpModules();
     nkhook::crash_log("=== end crash report ===");
 
     // Restore the default action and re-raise so Android still logs a

@@ -24,6 +24,23 @@ class LicenseChecker {
 
 /** Store / billing: nothing purchasable. */
 open class Store {
+    // Callbacks the engine registers natively on this class (see
+    // ANDROID_PORT.md §7.8). Declared so RegisterNatives succeeds; nothing in
+    // the launcher calls them, because billing is disabled.
+    private external fun _native_updateTransactionCallback(
+        orders: Array<Order>, index: Int, flag: Boolean
+    )
+    private external fun _native_itemCallback(products: Array<Product>)
+    private external fun _native_initCallback(flag: Boolean)
+    private external fun _native_updateSubscriptionCallback(
+        orders: Array<Order>, index: Int
+    )
+    private external fun _native_cancelTransactionCallback(flag: Boolean)
+    private external fun _native_completeRestoreCallback()
+
+    class Order
+    class Product
+
     fun isBillingSupported(): Boolean = false
     fun queryProducts(): List<Any> = emptyList()
     fun getProducts(): List<Any> = emptyList()

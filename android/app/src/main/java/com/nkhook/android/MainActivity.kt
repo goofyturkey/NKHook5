@@ -30,6 +30,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Plain-Java timeline; independent of libnkhook.so, so it still records
+        // the window where the native log cannot.
+        JavaTrace.start(this)
+        JavaTrace.log("launcher onCreate")
+
         val pad = dp(16)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -105,6 +110,13 @@ class MainActivity : Activity() {
             text = "View log"
             setOnClickListener {
                 LogViewer.show(this@MainActivity, GameLoader.logFile(this@MainActivity))
+            }
+        })
+
+        root.addView(Button(this).apply {
+            text = "View Java trace"
+            setOnClickListener {
+                LogViewer.show(this@MainActivity, JavaTrace.file(this@MainActivity))
             }
         })
 

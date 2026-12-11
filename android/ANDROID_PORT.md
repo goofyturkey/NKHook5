@@ -537,6 +537,57 @@ Everything above is compile-checked: all `cpp/**` sources build clean for
 `arm-linux-gnueabihf` (32-bit pointers), which is how the ILP32 paths were
 validated.
 
+### 7.8 The Java shell libnative expects (recovered RegisterNatives tables)
+
+`libnative.so` does not use JNI name lookup for its callbacks: it calls
+`RegisterNatives` with plain `JNINativeMethod` arrays stored in `.data.rel.ro`.
+The fn pointers are `R_ARM_ABS32` relocations against `.dynsym`, so a raw
+pointer scan finds nothing — the tables only become readable once the REL
+entries are applied. Recovering them is what fixes the Java shell's exact
+surface: a method the game registers that the class does not declare makes
+`RegisterNatives` fail for the whole class.
+
+`com/ninjakiwi/MainActivity` — 24 entries (`android/app/src/main/java/com/ninjakiwi/MainActivity.kt`
+declares all of them):
+
+| method | signature |
+|---|---|
+| `useImmersiveMode` | `(FF)Z` |
+| `nativeBackPressed` | `()V` |
+| `nativeLoad` | `(Lcom/ninjakiwi/MainActivity;Ljava/lang/Object;)V` |
+| `nativeLowMemory` | `(I)V` |
+| `nativeOrientationChanged` | `(I)V` |
+| `nativePause` / `nativeResume` / `nativeTick` / `nativeUnload` | `()V` |
+| `nativeResize` | `(II)V` |
+| `nativeSurfaceCreated` | `(Landroid/view/Surface;II)V` |
+| `nativeSurfaceDestroyed` | `()V` |
+| `nativeTouchEnded` / `nativeTouchCancelled` / `nativeTouchStarted` | `(FFI)V` |
+| `nativeTouchHeld` | `(FFIZ)V` |
+| `nativeGainedAudioFocus` | `()V` |
+| `nativeLostAudioFocus` | `(Z)V` |
+| `nativeGetPublicKey` | `()Ljava/lang/String;` |
+| `nativeOnActivityResult` | `(IILandroid/content/Intent;)V` |
+| `nativeNotificationReceived` | `(Z)V` |
+| `nativeDeepLinkURI` | `(Ljava/lang/String;)V` |
+| `nativeInputKeyDown` / `nativeInputKeyUp` | `(II)V` |
+
+`com/ninjakiwi/Store` — 6 entries, all named `_native_*Callback`
+(`_native_itemCallback`, `_native_initCallback`,
+`_native_updateTransactionCallback`, `_native_updateSubscriptionCallback`,
+`_native_cancelTransactionCallback`, `_native_completeRestoreCallback`).
+
+A third table of 11 `nativeOnRewardedVideoAd*` / `nativeOnInterstitialAd*`
+methods belongs to the ads backend class (the candidate class-name strings in
+`.rodata` are `com/ninjakiwi/IronSourceInterface`, `com/ninjakiwi/GoogleStore`,
+`com/ninjakiwi/AmazonStore`, `com/ninjakiwi/NoStore`); its owner is not yet
+pinned, and `Stubs.kt` currently satisfies those up-calls with plain no-ops.
+
+The class-name strings present in the binary are exactly: `MainActivity`,
+`Store`, `Store$Order`, `Store$Product`, `GoogleStore`, `AmazonStore`,
+`NoStore`, `LicenseChecker`, `GoogleLicenseChecker`, `PlayServicesInterface`,
+`PlayServicesInterface$PlayerDetails`, `IronSourceInterface`, `NKAttribution`,
+`Notifications`.
+
 ## 8. Fidelity notes / known simplifications
 
 - `ServeXML` does not port `ReflectedDocument`; XML mods are passed through

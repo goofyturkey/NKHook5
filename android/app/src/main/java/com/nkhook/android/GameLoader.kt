@@ -46,12 +46,15 @@ object GameLoader {
         // 0. Install the file log and the native crash handler before anything
         //    else, so a fault in the steps below is still recorded. Loading the
         //    NKHook object is what pulls in libnkhook.so.
+        JavaTrace.log("prepare: setLogPath -> ${logFile(context).absolutePath}")
         try {
             NKHook.setLogPath(logFile(context).absolutePath)
         } catch (e: UnsatisfiedLinkError) {
+            JavaTrace.log("prepare: setLogPath threw $e")
             NKLog.e(TAG, "libnkhook.so failed to load", e)
             return false
         }
+        JavaTrace.log("prepare: setLogPath returned")
         NKLog.i(TAG, "logging to ${logFile(context).absolutePath}")
         // set_log_file() opens with O_CREAT, so the file must exist immediately.
         // If it does not, the native side could not open it (bad path, no
@@ -63,21 +66,28 @@ object GameLoader {
 
         // 1. Make the game's assets resolvable. Without this the loader cannot
         //    reach Assets/BTD5.jet at all.
+        JavaTrace.log("prepare: step 1 begin")
         NKLog.i(TAG, "step 1: reflecting the game's assets")
         val assetManager = GamePackageUtils.gameAssetManager(context, packageInfo)
         if (assetManager == null) {
+            JavaTrace.log("prepare: step 1 FAILED (no AssetManager)")
             NKLog.e(TAG, "could not obtain the game's AssetManager")
             return false
         }
+        JavaTrace.log("prepare: step 1 ok")
 
         // 2. Load the game's native library (and its dependencies).
+        JavaTrace.log("prepare: step 2 begin")
         NKLog.i(TAG, "step 2: loading lib${Constants.GAME_LIB_NAME}.so")
         if (!loadGameNative(context, appInfo)) {
+            JavaTrace.log("prepare: step 2 FAILED")
             NKLog.e(TAG, "failed to load lib${Constants.GAME_LIB_NAME}.so")
             return false
         }
+        JavaTrace.log("prepare: step 2 ok")
 
         // 3. Only now that libnative is mapped can its PLT be rewritten.
+        JavaTrace.log("prepare: step 3 begin")
         NKLog.i(TAG, "step 3: rewriting libnative's PLT")
         try {
             LauncherFix.setDataPaths(
@@ -86,21 +96,33 @@ object GameLoader {
             )
             LauncherFix.performPatches()
         } catch (e: UnsatisfiedLinkError) {
+            JavaTrace.log("prepare: step 3 launcherfix unavailable: $e")
             NKLog.w(TAG, "launcherfix unavailable", e)
         }
+        JavaTrace.log("prepare: step 3 ok")
 
         // 4. Start the mod loader. NKHook's initializer loads libnkhook.so.
+        JavaTrace.log("prepare: step 4 begin (hooks=$hookEnabled)")
         NKLog.i(TAG, "step 4: configuring the mod loader (hooks=$hookEnabled)")
         val modsDir = File(context.getExternalFilesDir(null), Constants.MODS_DIRNAME)
         modsDir.mkdirs()
         return try {
+            JavaTrace.log("prepare: configure begin")
             NKHook.configure(modsDir.absolutePath, context.filesDir.absolutePath, assetManager)
+            JavaTrace.log("prepare: configure returned")
             NKHook.setEnabled(hookEnabled)
+            JavaTrace.log("prepare: setEnabled returned")
             val ok = NKHook.start()
+            JavaTrace.log("prepare: start() = $ok")
             if (!ok) NKLog.e(TAG, "NKHook.start() refused the game build")
             ok
         } catch (e: UnsatisfiedLinkError) {
+            JavaTrace.log("prepare: step 4 threw $e")
             NKLog.e(TAG, "libnkhook.so failed to link", e)
+            false
+        } catch (e: Throwable) {
+            JavaTrace.log("prepare: step 4 threw unexpected $e")
+            NKLog.e(TAG, "mod loader initialisation failed", e)
             false
         }
     }
@@ -137,6 +159,7 @@ object GameLoader {
             emptyList()
         }
         NKLog.i(TAG, "$name needs: ${needed.joinToString(", ")}")
+        JavaTrace.log("$name needs: ${needed.joinToString(", ")}")
         for (dep in needed) {
             if (dep == "libnative.so") continue
             try {
@@ -148,7 +171,9 @@ object GameLoader {
             }
         }
         NKLog.i(TAG, "System.load($path)")
+        JavaTrace.log("System.load($path)")
         System.load(path)
+        JavaTrace.log("System.load($path) returned")
         NKLog.i(TAG, "lib$name.so loaded")
     }
 
