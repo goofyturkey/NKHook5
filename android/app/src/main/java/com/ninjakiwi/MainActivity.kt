@@ -172,6 +172,7 @@ class MainActivity : Activity() {
                     surfaceReady = true
                     nativeSurfaceCreated(holder.surface, w, h)
                     nativeResize(w, h)
+                    nativeGainedAudioFocus()
                     nativeResume()
                     startFrameLoop()
                 } else {
