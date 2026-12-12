@@ -13,13 +13,15 @@
 //     only thing that starts the check, so nothing reaches Java.
 //   * CGoogleLicensing::Init still runs (it registers nativeLicenseResult) but
 //     the state is forced afterwards.
-//   * On armeabi-v7a the CMainMenuScreen_Phone::Process licence-failure branch
-//     is made unreachable; the arm64 offset is unknown, so that half is
-//     reported rather than guessed.
+//   * The CMainMenuScreen_Phone::Process licence-failure branch is made
+//     unreachable on both ABIs (the guard branch is rewritten as an
+//     unconditional branch to its own target).
 //
-// The state machine lives at [this + 4] (1 = licensed, 2 = denied, 3 = checking,
-// 0 = error) with the reason at [this + 8] -- read out of the v7a
-// nativeLicenseResult (0x51b89c) and the v7a accessors 0x51bcf5 / 0x51bcf9.
+// The state machine lives at [this + 4] / [this + 8] (v7a / arm64) with the
+// reason 4 bytes later -- 1 = licensed, 2 = denied, 3 = checking, 0 = error.
+// Read out of nativeLicenseResult (v7a 0x51b89c `strd [this+4]`, arm64 0x7a50f8
+// `stp [this+8]`) and the accessors 0x51bcf5 / 0x51bcf9 / 0x51bd03 (v7a) and
+// 0x7a56d4 / 0x7a56dc / 0x7a56ec (arm64).
 
 #include "IPatch.hpp"
 

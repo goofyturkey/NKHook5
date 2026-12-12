@@ -741,11 +741,23 @@ Java stub answers. The state lives at `[this + 4]` (1 licensed, 2 denied,
 `0x51bcf5` (reason), `0x51bcf9` ("state != 3"), `0x51bd03` ("state == 0").
 
 `CMainMenuScreen_Phone::Process` (`vf17`: `0x73e68c` arm64, `0x4d178c` v7a)
-has the failure path that opens `LicenseScreen`: at v7a `0x4d2482` it calls
-`0x444208` (`ldr r0, [r0, #0x78]; bx lr`) and `0x4d2486` does
-`cbnz r0, +0x5c` to skip it; the taken path logs
-`************* App has failed license check *************` and pushes the
-screen.
+has the failure path that opens `LicenseScreen`. The arm64 and v7a compilers
+laid the block out differently, so the guards are not the same instructions:
+
+* **arm64.** `Process` reads its screen state at `[this + 0x2a0]` and dispatches
+  at `0x73ef80`: `==3` → `0x73f080`, `==1` → `0x73f048`, non-zero (i.e. 2) →
+  `0x73f758`. `0x73f758` re-checks the licensing object at `[this + 0x70]`
+  through vtable slots 3 and 4 (`0x7a56dc` = "state != 3", `0x7a56ec` =
+  "state == 0") with `tbz w0,#0,0x73f850` at `0x73f768` and
+  `tbnz w0,#0,0x73f850` at `0x73f77c`. The fall-through at `0x73f780` is the
+  failure block: it builds the `"LicenseScreen"` string, logs
+  `************* App has failed license check *************` (`.rodata`
+  `0x2034d0`) and pushes the screen.
+* **armeabi-v7a.** `Process` reads the same screen state at `[this + 0x154]`
+  and dispatches at `0x4d1de0`: `==3` → `0x4d1ee6`, `==1` → `0x4d1eb0`,
+  non-zero (2) → `0x4d241a`. `0x4d2482` calls `0x444208`
+  (`ldr r0, [r0, #0x78]; bx lr`) and `0x4d2486` does `cbnz r0, +0x5c` to skip
+  the failure block at `0x4d2488`.
 
 `patches/LicenseSpoof.cpp` answers the check natively, so the Java round-trip
 is not load-bearing:
@@ -753,13 +765,17 @@ is not load-bearing:
 * `StartLicenseCheck` is hooked and replaced — nothing reaches Java.
 * `Init` is hooked with a trampoline, so `RegisterNatives` still happens, and
   the state is forced to 1 afterwards.
-* On armeabi-v7a the 2-byte `cbnz` at `0x4d2486` is overwritten with a 2-byte
-  `b.n` to the same target, making the failure path unreachable.
+* The guard branch immediately before the failure block is overwritten with an
+  unconditional branch to the same target: `0x4d2486` (`cbnz` → 2-byte `b.n`
+  `0xE02E`) on v7a, `0x73f77c` (`tbnz` → 4-byte `b` `0x14000035`) on arm64.
+  Both make the failure block unreachable, so the main menu never opens
+  `LicenseScreen`.
 
-The arm64 gate offset was **not** derived — no arm64 `libnative.so` is
-available to disassemble — so `CMainMenuScreen_Phone_LicenseGate` is 0 there
-and the patch logs that it skipped that step rather than writing a guessed
-address. The two `CGoogleLicensing` hooks cover both ABIs.
+The arm64 addresses were derived from the arm64 `libnative.so` (12,016,952
+bytes, sha256 `1bcd20a7…98230a`, build-id `b77ff25b0b85415b`, NDK r25b), which
+is the binary `signatures.hpp` already documents; the v7a half was derived
+earlier by name-transfer. The two `CGoogleLicensing` hooks plus the gate patch
+cover both ABIs.
 
 ## 8. Fidelity notes / known simplifications
 

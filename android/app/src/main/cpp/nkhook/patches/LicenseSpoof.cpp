@@ -15,13 +15,20 @@ namespace nkhook::patches {
 
 namespace {
 
-// CGoogleLicensing layout (read out of the v7a nativeLicenseResult 0x51b89c,
-// which does `strd state, reason, [this + 4]`):
-//   +0x04  int  state   1 = licensed, 2 = denied, 3 = checking, 0 = error
-//   +0x08  int  reason
+// CGoogleLicensing layout. The two ABIs pack the fields differently:
+//   armeabi-v7a  nativeLicenseResult 0x51b89c does `strd state, reason, [this+4]`
+//                -> state +0x04, reason +0x08
+//   arm64        nativeLicenseResult 0x7a50f8 does `stp state, reason, [this+8]`
+//                -> state +0x08, reason +0x0c
+// state: 1 = licensed, 2 = denied, 3 = checking, 0 = error.
 constexpr std::int32_t kStateLicensed = 1;
+#if NKH_ARCH_AARCH64
+constexpr std::uintptr_t kStateOffset = 0x08;
+constexpr std::uintptr_t kReasonOffset = 0x0c;
+#else
 constexpr std::uintptr_t kStateOffset = 0x04;
 constexpr std::uintptr_t kReasonOffset = 0x08;
+#endif
 
 void forceLicensed(void* self) {
     if (self == nullptr) return;
@@ -97,18 +104,39 @@ bool LicenseSpoof::Apply() {
         NKH_LOGW("license: could not hook Init");
     }
 
-    // 3. The main menu's failure branch. v7a only: the gate is
-    //    `cbnz r0, #0x4d24e6` at 0x4d2486 (2 bytes). A 2-byte `b.n` to the
-    //    same target makes the LicenseScreen path unreachable.
+    // 3. The main menu's failure branch. The gate is the conditional branch
+    //    that skips the failure block (the block that logs "App has failed
+    //    license check" and pushes LicenseScreen). Rewriting it as an
+    //    unconditional branch to the same target makes that block unreachable.
+    //    v7a: 2-byte `cbnz` -> 2-byte `b.n`; arm64: 4-byte `tbnz` -> 4-byte `b`.
     if (sig::CMainMenuScreen_Phone_LicenseGate != 0) {
-        // b.n #+0x5c  (offset 0x4d24e6 - (0x4d2486 + 4) = 0x5c, imm8 = 0x2e)
-        const std::uint16_t branch = 0xE02E;
-        if (writeCode(base + sig::CMainMenuScreen_Phone_LicenseGate,
-                      &branch, sizeof(branch))) {
+        std::uintptr_t gate = base + sig::CMainMenuScreen_Phone_LicenseGate;
+        std::uintptr_t target = base + sig::CMainMenuScreen_Phone_LicenseGateTarget;
+        bool written = false;
+#if NKH_ARCH_AARCH64
+        std::int64_t off = static_cast<std::int64_t>(target - gate);
+        if (off >= -(1ll << 27) && off < (1ll << 27) && (off & 3) == 0) {
+            const std::uint32_t branch =
+                0x14000000u | (static_cast<std::uint32_t>(off >> 2) & 0x03FFFFFFu);
+            written = writeCode(gate, &branch, sizeof(branch));
+        }
+#else
+        std::int64_t off = static_cast<std::int64_t>(target - gate) - 4;
+        if (off >= -(1ll << 10) && off < (1ll << 10) && (off & 1) == 0) {
+            const std::uint16_t branch =
+                static_cast<std::uint16_t>(0xE000u | ((off >> 1) & 0x7FF));
+            written = writeCode(gate, &branch, sizeof(branch));
+        }
+#endif
+        if (written) {
             NKH_LOGI("license: CMainMenuScreen_Phone licence gate bypassed "
-                     "(libnative+0x%lx)",
-                     (unsigned long)sig::CMainMenuScreen_Phone_LicenseGate);
+                     "(libnative+0x%lx -> libnative+0x%lx)",
+                     (unsigned long)sig::CMainMenuScreen_Phone_LicenseGate,
+                     (unsigned long)sig::CMainMenuScreen_Phone_LicenseGateTarget);
             any = true;
+        } else {
+            NKH_LOGW("license: could not rewrite the CMainMenuScreen_Phone "
+                     "licence gate");
         }
     } else {
         NKH_LOGW("license: no CMainMenuScreen_Phone licence-gate address for "

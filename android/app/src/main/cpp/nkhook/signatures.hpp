@@ -173,10 +173,13 @@ inline constexpr std::uintptr_t CGoogleLicensing_Init = 0x7a518c;
 inline constexpr std::uintptr_t CGoogleLicensing_StartLicenseCheck = 0x7a54f0;
 // CMainMenuScreen_Phone::vf17 -- the screen's per-frame Process.
 inline constexpr std::uintptr_t CMainMenuScreen_Phone_Process = 0x73e68c;
-// The licence gate inside Process: `bl <getter>` followed by `cbnz r0, skip`.
-// The arm64 offset was not derived (no arm64 binary available), so it is 0
-// here; the patch reports that instead of writing a wrong address.
-inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGate = 0;
+// The licence gate inside Process: the `tbnz w0, #0, skip` that guards the
+// failure block (the block that logs "App has failed license check" and pushes
+// LicenseScreen). Overwriting it with an unconditional `b` to the same target
+// makes that block unreachable. Both addresses are exact (see
+// ANDROID_PORT.md 7.9).
+inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGate = 0x73f77c;
+inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGateTarget = 0x73f850;
 
 #else // NKH_ARCH_AARCH64
 
@@ -259,6 +262,7 @@ inline constexpr std::uintptr_t CMainMenuScreen_Phone_Process = 0x4d178c;       
 // `cbnz` with a 2-byte `b.n` to the same target makes the failure path
 // unreachable, so the main menu never opens LicenseScreen.
 inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGate = 0x4d2486;
+inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGateTarget = 0x4d24e6;
 
 #endif // NKH_ARCH_AARCH64
 
