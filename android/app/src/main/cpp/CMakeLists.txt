@@ -121,6 +121,7 @@ add_library(nkhook SHARED
     nkhook/patches/PatchManager.cpp
     nkhook/patches/FactorySingletons.cpp
     nkhook/patches/FlagRegistration.cpp
+    nkhook/patches/LicenseSpoof.cpp
 )
 
 target_include_directories(nkhook PRIVATE

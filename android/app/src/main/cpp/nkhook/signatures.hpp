@@ -161,6 +161,23 @@ inline constexpr std::uintptr_t CBloonManager_BloonLeaked = 0x402278;
 inline constexpr std::uintptr_t CTowerManager_TowerPlaced = 0x43ed64;
 inline constexpr std::uintptr_t CTowerUpgraded = 0x441010;
 
+// --- licensing (CGoogleLicensing, Android 4.8) ---------------------------
+// The engine's licence state machine. `Init` registers the `nativeLicenseResult`
+// up-call on com/ninjakiwi/LicenseChecker; `StartLicenseCheck` drives the
+// `check(Ljava/lang/String;)V` call into Java and records the answer at
+// `[this + 4]` (1 = licensed, 2 = denied, 3 = checking, 0 = error), with the
+// reason at `[this + 8]`.
+//   void CGoogleLicensing::Init()
+inline constexpr std::uintptr_t CGoogleLicensing_Init = 0x7a518c;
+//   virtual void CGoogleLicensing::StartLicenseCheck(const std::string &)
+inline constexpr std::uintptr_t CGoogleLicensing_StartLicenseCheck = 0x7a54f0;
+// CMainMenuScreen_Phone::vf17 -- the screen's per-frame Process.
+inline constexpr std::uintptr_t CMainMenuScreen_Phone_Process = 0x73e68c;
+// The licence gate inside Process: `bl <getter>` followed by `cbnz r0, skip`.
+// The arm64 offset was not derived (no arm64 binary available), so it is 0
+// here; the patch reports that instead of writing a wrong address.
+inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGate = 0;
+
 #else // NKH_ARCH_AARCH64
 
 // --- armeabi-v7a ---------------------------------------------------------
@@ -228,6 +245,20 @@ inline constexpr std::uintptr_t CBloonManager_BloonPopped = 0x2616e0; // DERIVED
 inline constexpr std::uintptr_t CBloonManager_BloonLeaked = 0x261e74; // EXACT
 inline constexpr std::uintptr_t CTowerManager_TowerPlaced = 0x28de58;  // EXACT
 inline constexpr std::uintptr_t CTowerUpgraded = 0x28f7cc;         // DERIVED
+
+// --- licensing (CGoogleLicensing, Android 4.8) ---------------------------
+// See the arm64 half above for what these are. The v7a addresses were recovered
+// by name-transfer (the pretty-function strings "void CGoogleLicensing::Init()"
+// and "virtual void CGoogleLicensing::StartLicenseCheck(...)"), so they are
+// EXACT pairs against the arm64 symbol database.
+inline constexpr std::uintptr_t CGoogleLicensing_Init = 0x51b90c;              // EXACT
+inline constexpr std::uintptr_t CGoogleLicensing_StartLicenseCheck = 0x51bb8c;  // EXACT
+inline constexpr std::uintptr_t CMainMenuScreen_Phone_Process = 0x4d178c;       // EXACT
+// `cbnz r0, +0x5c` at 0x4d2486 is the licence-failure gate inside Process
+// (0x4d2482 `bl 0x444208`, which loads `[this + 0x78]`). Replacing the 2-byte
+// `cbnz` with a 2-byte `b.n` to the same target makes the failure path
+// unreachable, so the main menu never opens LicenseScreen.
+inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGate = 0x4d2486;
 
 #endif // NKH_ARCH_AARCH64
 

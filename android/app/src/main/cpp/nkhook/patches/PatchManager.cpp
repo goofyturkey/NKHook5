@@ -4,6 +4,7 @@
 
 #include "FactorySingletons.hpp"
 #include "FlagRegistration.hpp"
+#include "LicenseSpoof.hpp"
 
 namespace nkhook::patches {
 
@@ -34,6 +35,9 @@ void PatchManager::ApplyAll() {
 
     ApplyPatch(new FlagLoadCategory());
     ApplyPatch(new FlagStringToFlag());
+
+    // Licensing is independent of the factories, so it goes last.
+    ApplyPatch(new LicenseSpoof());
 
     NKH_LOGI("patch layer: %zu of the ported patches applied",
              patches().size());

@@ -7,16 +7,6 @@ object Constants {
     /** The game's single native module, inside the game APK. */
     const val GAME_LIB_NAME = "native"
 
-    /**
-     * Other native modules the game's Java shell loads by name.
-     *
-     * These are *not* implied by `libnative.so`'s `DT_NEEDED` -- the engine does
-     * not link against them -- so the only thing that loads them is an explicit
-     * `System.loadLibrary(...)` in the shell. The rehost is a from-scratch
-     * shell, so it has to make those calls itself.
-     */
-    val GAME_EXTRA_LIBS = listOf("PDALIFE")
-
     /** Our loader module (built from app/src/main/cpp). */
     const val NKHOOK_LIB_NAME = "nkhook"
     const val LAUNCHERFIX_LIB_NAME = "launcherfix"

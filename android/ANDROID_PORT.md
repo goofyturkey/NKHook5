@@ -28,10 +28,7 @@ the game's native library inside its own process**:
 1. The launcher is a separate, unmodified app (`com.nkhook.android`).
 2. It reads the installed game's `libnative.so` straight out of the game APK
    (`PackageManager` → `ApplicationInfo.nativeLibraryDir`, or the split APK) and
-   loads it with `System.load`. The game's code is never modified. The shell's
-   other `System.loadLibrary(...)` calls are reproduced explicitly from
-   `Constants.GAME_EXTRA_LIBS` (`libPDALIFE.so`), because those modules are not
-   in `libnative.so`'s `DT_NEEDED`.
+   loads it with `System.load`. The game's code is never modified.
 3. It reflects the game APK's asset path into its own `AssetManager`
    (`AssetManager.addAssetPath`), so `Assets/BTD5.jet` and the loose asset trees
    resolve to the real game files.
@@ -381,26 +378,14 @@ Order of likelihood for first-run failure:
 4. **Java up-calls.** `libnative` may `FindClass` a shell class this port does
    not provide, or call a method with a different signature. `adb logcat` will
    show `NoSuchMethodError`. Add the class/method to `com/ninjakiwi/Stubs.kt`.
-5. **`libnative.so` dependencies and the shell's extra modules.** `GameLoader`
-   parses `DT_NEEDED` and loads siblings from the game APK; if a dependency
-   lives outside it, add a copy step. Modules the shell loads by name
-   (`libPDALIFE.so`, see `Constants.GAME_EXTRA_LIBS`) are loaded after
-   `libnative.so`; a miss is logged, not fatal.
-6. **`PDALIFE.conf` / asset visibility.** `libPDALIFE.so` opens
-   `PDALIFE.conf` with `AssetManager.open(...)` on the AssetManager it gets
-   from the process. That is the *launcher's* AssetManager, which cannot see
-   the game's assets, so the open throws `FileNotFoundException`; the library
-   then makes another JNI call with the exception still pending and CheckJNI
-   aborts. Three layers fix it: `GamePackageUtils.mergeGameAssets()` adds the
-   game APK's paths to the app-wide AssetManager, and `NKApp` plus the rehosted
-   `com.ninjakiwi.MainActivity` override `getAssets()` to return the game's
-   AssetManager. If the abort persists, the game APK on that device has no
-   `assets/PDALIFE.conf`.
-7. **pairip / integrity.** If the native library itself enforces integrity
+5. **`libnative.so` dependencies.** `GameLoader` parses `DT_NEEDED` and loads
+   siblings from the game APK; if a dependency lives outside it, add a copy
+   step.
+6. **pairip / integrity.** If the native library itself enforces integrity
    (rather than the Java shell), the rehost will fail. The fallback is a root
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
    there. The hook layer is identical; only the loader's entry point changes.
-8. **Frame loop / black screen.** `nativeTick()` is the engine's per-frame
+7. **Frame loop / black screen.** `nativeTick()` is the engine's per-frame
    entry point: one call updates, renders and presents. It is a `RegisterNatives`
    callback, so *Java* has to call it — the engine does not start its own frame
    thread. `com/ninjakiwi/MainActivity.kt` declared the method but never called
@@ -735,6 +720,46 @@ The class-name strings present in the binary are exactly: `MainActivity`,
 `NoStore`, `LicenseChecker`, `GoogleLicenseChecker`, `PlayServicesInterface`,
 `PlayServicesInterface$PlayerDetails`, `IronSourceInterface`, `NKAttribution`,
 `Notifications`.
+
+### 7.9 Licensing: the state machine and the spoof
+
+`CGoogleLicensing` is the engine's licence state machine. Its two named
+functions (recovered by `name-transfer.py`, so they are exact arm64 <-> v7a
+pairs) are:
+
+| function | arm64 | armeabi-v7a |
+|---|---|---|
+| `void CGoogleLicensing::Init()` | `0x7a518c` | `0x51b90c` |
+| `virtual void CGoogleLicensing::StartLicenseCheck(const std::string &)` | `0x7a54f0` | `0x51bb8c` |
+
+`Init` is what calls `RegisterNatives` for `nativeLicenseResult` (its only
+caller is the `CGoogleLicensing` factory at `0x51b8e0` / `0x7a5140`).
+`StartLicenseCheck` builds the literals `check` and `(Ljava/lang/String;)V`,
+sets state 3 ("checking") and calls `CJavaClass::Call_impl` — the up-call the
+Java stub answers. The state lives at `[this + 4]` (1 licensed, 2 denied,
+3 checking, 0 error) with the reason at `[this + 8]`; the v7a accessors are
+`0x51bcf5` (reason), `0x51bcf9` ("state != 3"), `0x51bd03` ("state == 0").
+
+`CMainMenuScreen_Phone::Process` (`vf17`: `0x73e68c` arm64, `0x4d178c` v7a)
+has the failure path that opens `LicenseScreen`: at v7a `0x4d2482` it calls
+`0x444208` (`ldr r0, [r0, #0x78]; bx lr`) and `0x4d2486` does
+`cbnz r0, +0x5c` to skip it; the taken path logs
+`************* App has failed license check *************` and pushes the
+screen.
+
+`patches/LicenseSpoof.cpp` answers the check natively, so the Java round-trip
+is not load-bearing:
+
+* `StartLicenseCheck` is hooked and replaced — nothing reaches Java.
+* `Init` is hooked with a trampoline, so `RegisterNatives` still happens, and
+  the state is forced to 1 afterwards.
+* On armeabi-v7a the 2-byte `cbnz` at `0x4d2486` is overwritten with a 2-byte
+  `b.n` to the same target, making the failure path unreachable.
+
+The arm64 gate offset was **not** derived — no arm64 `libnative.so` is
+available to disassemble — so `CMainMenuScreen_Phone_LicenseGate` is 0 there
+and the patch logs that it skipped that step rather than writing a guessed
+address. The two `CGoogleLicensing` hooks cover both ABIs.
 
 ## 8. Fidelity notes / known simplifications
 
