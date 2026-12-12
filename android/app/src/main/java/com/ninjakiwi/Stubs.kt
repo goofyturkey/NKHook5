@@ -21,8 +21,22 @@ package com.ninjakiwi
  * `check(Ljava/lang/String;)V` on this class.
  */
 open class LicenseChecker {
+    /**
+     * `(II)V` — registered natively by `CGoogleLicensing::Init`. The engine
+     * binds this name to its `ox94jnabared` implementation, so the class must
+     * declare it or `RegisterNatives` throws `NoSuchMethodError` (which
+     * CheckJNI then turns into a fatal abort on the next JNI call).
+     *
+     * `result` follows the Android LVL convention: 0 == licensed. The engine
+     * maps 0 -> allow, 1 -> denied, -1 -> error.
+     */
+    external fun nativeLicenseResult(result: Int, reason: Int)
+
     /** `(Ljava/lang/String;)V` — payload / order id check. */
-    fun check(payload: String?) { /* licensed: the user owns the game */ }
+    fun check(payload: String?) {
+        // The user owns the game; report the LVL "licensed" state.
+        nativeLicenseResult(0, 0)
+    }
 
     fun checkAccess(): Boolean = true
 
@@ -121,10 +135,25 @@ open class Store {
  * The store backends the engine picks between. They exist because the engine
  * resolves their class by name; every method they answer is inherited from
  * [Store], so `GetMethodID` finds it through the superclass.
+ *
+ * The engine also resolves `<init> (Z)V` on the *chosen* class (not on
+ * [Store]), and constructors are not inherited — so each backend declares its
+ * own `(Z)V` constructor or `GetMethodID` misses and `NewObject` fails.
  */
-class GoogleStore : Store(true)
-class AmazonStore : Store(false)
-class NoStore : Store(false)
+class GoogleStore : Store {
+    constructor() : super(true)
+    constructor(useGoogle: Boolean) : super(useGoogle)
+}
+
+class AmazonStore : Store {
+    constructor() : super(false)
+    constructor(useGoogle: Boolean) : super(useGoogle)
+}
+
+class NoStore : Store {
+    constructor() : super(false)
+    constructor(useGoogle: Boolean) : super(useGoogle)
+}
 
 /** Ads (IronSource): never available, and every callback is a no-op. */
 class IronSourceInterface {
@@ -166,6 +195,15 @@ class IronSourceInterface {
 
 /** Play services: offline, not signed in, empty-but-valid data. */
 class PlayServicesInterface {
+    /**
+     * The two methods the engine binds natively on this class
+     * (`CPlayServicesInterface::Init`). Both must exist or `RegisterNatives`
+     * throws `NoSuchMethodError`.
+     */
+    external fun PlayServices_LoginCompleted(result: Int, message: String?)
+
+    external fun PlayServices_GotPlayerDetails(playerId: String?, displayName: String?)
+
     /** `(Ljava/lang/String;F)V` — achievement id + progress. */
     fun SubmitAchievement(id: String?, progress: Float) { /* no-op */ }
 
@@ -224,6 +262,13 @@ class NKAttribution {
  * not fatal — still, they are declared to the recovered signatures.
  */
 class Notifications {
+    /**
+     * `(Ljava/lang/String;)V` — the one method the engine binds natively on
+     * this class (`C_NotificationsAndroid::Init`). Undeclared, the
+     * `RegisterNatives` call throws and CheckJNI aborts.
+     */
+    external fun Notifications_PushNotesRegistrationSuccessful(token: String?)
+
     /** `(JLjava/lang/String;Ljava/lang/String;I)V` */
     fun ScheduleNotifications(
         whenMs: Long, title: String?, body: String?, kind: Int

@@ -390,8 +390,8 @@ class MainActivity : Activity() {
 
     fun getHttpProxyPort(): Int = 0
 
-    /** `(Ljava/lang/String;)Ljava/lang/Object;` — a music handle. */
-    fun loadMusic(path: String?): Any = CustomMediaPlayer()
+    /** `(Ljava/lang/String;)Lcom/ninjakiwi/CustomMediaPlayer;` — exact signature. */
+    fun loadMusic(path: String?): CustomMediaPlayer = CustomMediaPlayer()
 
     fun getMemoryUsage(): Int {
         val rt = Runtime.getRuntime()
@@ -495,15 +495,19 @@ class MainActivity : Activity() {
         prefs().edit().putString(key, value).apply()
     }
 
-    fun unloadMusic(player: Any?) { /* no-op */ }
+    // The engine resolves these on `com/ninjakiwi/MainActivity` with the
+    // *exact* signatures below (recovered from the armeabi-v7a disassembly of
+    // the music init at 0x50489c). `Any` would produce `Ljava/lang/Object;`
+    // and `GetMethodID` would miss, so the parameter type is load-bearing.
+    fun unloadMusic(player: CustomMediaPlayer?) { /* no-op */ }
 
-    fun playMusic(player: Any?) { /* no-op */ }
+    fun playMusic(player: CustomMediaPlayer?) { /* no-op */ }
 
-    fun playMusicNoLoop(player: Any?) { /* no-op */ }
+    fun playMusicNoLoop(player: CustomMediaPlayer?) { /* no-op */ }
 
-    fun pauseMusic(player: Any?) { /* no-op */ }
+    fun pauseMusic(player: CustomMediaPlayer?) { /* no-op */ }
 
-    fun setVolume(player: Any?, volume: Float) { /* no-op */ }
+    fun setVolume(player: CustomMediaPlayer?, volume: Float) { /* no-op */ }
 
     /** `()V` — the engine's table lists `check` as void. */
     fun check() { /* licensed: the user owns the game */ }

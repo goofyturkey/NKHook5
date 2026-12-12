@@ -642,6 +642,36 @@ site and resolving its PC-relative literal pair
 | `verifyPayload` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I` | `0x50e80a` |
 | `missingGoogleOrderId` | `(Ljava/lang/String;Ljava/lang/String;I)V` | — |
 | `check` (LicenseChecker) | `(Ljava/lang/String;)V` | `0x51bbd0` |
+| `loadMusic` (MainActivity) | `(Ljava/lang/String;)Lcom/ninjakiwi/CustomMediaPlayer;` | `0x504998` |
+| `unloadMusic` / `playMusic` / `playMusicNoLoop` / `pauseMusic` | `(Lcom/ninjakiwi/CustomMediaPlayer;)V` | `0x5049aa`…`0x5049d4` |
+| `setVolume` | `(Lcom/ninjakiwi/CustomMediaPlayer;F)V` | `0x5049e2` |
+
+The music block is resolved on the **activity** class (`0x5048ae` does
+`GetObjectClass` on the cached activity), and the parameter type is
+load-bearing: `Any` would emit `Ljava/lang/Object;` and `GetMethodID` would
+miss. The signatures are built at runtime from a `(%s)%s` format with the
+literals `Ljava/lang/String;` and `Lcom/ninjakiwi/CustomMediaPlayer;`.
+
+Three more `RegisterNatives` tables bind plain native methods, so those classes
+must declare them too (a miss throws `NoSuchMethodError`, and CheckJNI turns
+the pending exception into a fatal abort on the engine's next JNI call):
+
+| class | method | signature |
+|---|---|---|
+| `LicenseChecker` | `nativeLicenseResult` | `(II)V` |
+| `Notifications` | `Notifications_PushNotesRegistrationSuccessful` | `(Ljava/lang/String;)V` |
+| `PlayServicesInterface` | `PlayServices_LoginCompleted` | `(ILjava/lang/String;)V` |
+| `PlayServicesInterface` | `PlayServices_GotPlayerDetails` | `(Ljava/lang/String;Ljava/lang/String;)V` |
+
+`nativeLicenseResult` is the engine's `ox94jnabared` (`0x51b89c`): it maps
+`result` 1 -> state 2 (denied), -1 -> state 0 (error), anything else -> state 1
+(allow), then `strd state, reason, [obj+4]`. `LicenseChecker.check` therefore
+calls `nativeLicenseResult(0, 0)` to report the LVL "licensed" state.
+
+`DroidStoreInterface::_InitStoreInterface` also resolves `<init> (Z)V` on the
+**chosen** backend class (`GoogleStore` / `AmazonStore` / `NoStore`), and
+constructors are not inherited — each backend declares its own `(Z)V`
+constructor.
 
 Return types for the rest of the engine's numeric method table (`getActivity`,
 `getAdID`, `getExecutablePath`, `getMemoryUsage`, `getNetworkType`,
