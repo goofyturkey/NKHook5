@@ -150,6 +150,7 @@ object GameLoader {
         NKLog.i(TAG, "game native library path: $path")
         return try {
             loadLibraryPath(context, appInfo, Constants.GAME_LIB_NAME, path)
+            loadExtraLibraries(context, appInfo)
             true
         } catch (e: UnsatisfiedLinkError) {
             // A different app's native dir may be outside our linker namespace.
@@ -158,6 +159,46 @@ object GameLoader {
             NKLog.i(TAG, "retrying from the cache copy: $copy")
             System.load(copy)
             true
+        }
+    }
+
+    /**
+     * Loads the shell's extra native modules (see [Constants.GAME_EXTRA_LIBS]).
+     *
+     * A miss is not fatal: a build of the game that does not ship one of these
+     * still runs, and the log line says so. libnative.so itself is loaded by
+     * [loadLibraryPath] first, so a module that hooks the engine finds it
+     * already mapped.
+     */
+    private fun loadExtraLibraries(context: Context, appInfo: ApplicationInfo) {
+        for (name in Constants.GAME_EXTRA_LIBS) {
+            val path = GamePackageUtils.getGameLibraryPath(appInfo, name)
+            val ok = try {
+                NKLog.i(TAG, "System.load($path)")
+                JavaTrace.log("System.load($path)")
+                System.load(path)
+                true
+            } catch (e: UnsatisfiedLinkError) {
+                // A different app's native dir may be outside our linker
+                // namespace; fall back to a copy in our own cache.
+                NKLog.w(
+                    TAG, "direct load of lib$name.so rejected (${e.message}); " +
+                         "copying to cache", e
+                )
+                try {
+                    System.load(copyToCache(context, appInfo, name, path))
+                    true
+                } catch (e2: Throwable) {
+                    NKLog.w(TAG, "lib$name.so not loaded: ${e2.message}")
+                    false
+                }
+            }
+            if (ok) {
+                JavaTrace.log("System.load(lib$name.so) returned")
+                NKLog.i(TAG, "lib$name.so loaded")
+            } else {
+                JavaTrace.log("System.load(lib$name.so) failed")
+            }
         }
     }
 

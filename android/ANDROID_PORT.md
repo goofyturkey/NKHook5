@@ -28,7 +28,10 @@ the game's native library inside its own process**:
 1. The launcher is a separate, unmodified app (`com.nkhook.android`).
 2. It reads the installed game's `libnative.so` straight out of the game APK
    (`PackageManager` → `ApplicationInfo.nativeLibraryDir`, or the split APK) and
-   loads it with `System.load`. The game's code is never modified.
+   loads it with `System.load`. The game's code is never modified. The shell's
+   other `System.loadLibrary(...)` calls are reproduced explicitly from
+   `Constants.GAME_EXTRA_LIBS` (`libPDALIFE.so`), because those modules are not
+   in `libnative.so`'s `DT_NEEDED`.
 3. It reflects the game APK's asset path into its own `AssetManager`
    (`AssetManager.addAssetPath`), so `Assets/BTD5.jet` and the loose asset trees
    resolve to the real game files.
@@ -378,9 +381,11 @@ Order of likelihood for first-run failure:
 4. **Java up-calls.** `libnative` may `FindClass` a shell class this port does
    not provide, or call a method with a different signature. `adb logcat` will
    show `NoSuchMethodError`. Add the class/method to `com/ninjakiwi/Stubs.kt`.
-5. **`libnative.so` dependencies.** `GameLoader` parses `DT_NEEDED` and loads
-   siblings from the game APK; if a dependency lives outside it, add a copy
-   step.
+5. **`libnative.so` dependencies and the shell's extra modules.** `GameLoader`
+   parses `DT_NEEDED` and loads siblings from the game APK; if a dependency
+   lives outside it, add a copy step. Modules the shell loads by name (`libPDALIFE.so`,
+   see `Constants.GAME_EXTRA_LIBS`) are loaded after `libnative.so`; a miss is
+   logged, not fatal.
 6. **pairip / integrity.** If the native library itself enforces integrity
    (rather than the Java shell), the rehost will fail. The fallback is a root
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
