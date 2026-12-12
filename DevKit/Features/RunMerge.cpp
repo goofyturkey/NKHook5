@@ -41,11 +41,11 @@ void RunMerge::Run(std::vector<std::string> args)
 {
 	Timer timer("RunMerge");
 	if (args.size() == 0) {
-		Print(LogLevel::ERR, "No mod name or file path given to %s", this->GetName());
+		Print(LogLevel::ERR, "No mod name or file path given to %s", this->GetName().c_str());
 		return;
 	}
 	if (args.size() == 1) {
-		Print(LogLevel::ERR, "No file path given to %s", this->GetName());
+		Print(LogLevel::ERR, "No file path given to %s", this->GetName().c_str());
 		return;
 	}
 	std::string modName = args[0];

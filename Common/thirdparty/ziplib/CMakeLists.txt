@@ -1,3 +1,22 @@
+# Desktop Windows keeps its existing ABI-compatible prebuilt libraries.
+# Android/POSIX must compile every archive dependency for the target ABI.
+if(NOT WIN32)
+    include(FetchContent)
+    FetchContent_Declare(portable_ziplib
+        GIT_REPOSITORY https://github.com/Nelonn/ZipLib.git
+        GIT_TAG 36878ba31023bd281ec07168c60eedfdfdb4327d
+    )
+    # The bundled bzip2 project otherwise enables its Python-based tests and
+    # shared library even when only the static archive backend is needed.
+    set(ENABLE_TESTS OFF)
+    set(ENABLE_SHARED_LIB OFF)
+    FetchContent_MakeAvailable(portable_ziplib)
+    add_library(ZipLib INTERFACE)
+    target_include_directories(ZipLib INTERFACE ${portable_ziplib_SOURCE_DIR}/Source/ZipLib)
+    target_link_libraries(ZipLib INTERFACE ziplib)
+    return()
+endif()
+
 message("BUILD_TYPE: " ${CMAKE_BUILD_TYPE})
 
 add_library(bzip2 STATIC IMPORTED)

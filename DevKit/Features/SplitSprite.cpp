@@ -39,7 +39,7 @@ void SplitSprite::Run(std::vector<std::string> args)
 {
 	Timer timer("SplitSprite");
 	if (args.size() == 0) {
-		Print(LogLevel::ERR, "No sprite file given to %s", this->GetName());
+		Print(LogLevel::ERR, "No sprite file given to %s", this->GetName().c_str());
 	}
 	std::string modName = args[0];
 

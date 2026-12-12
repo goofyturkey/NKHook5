@@ -1,0 +1,85 @@
+name: Android DevKit
+
+on:
+  push:
+    paths:
+      - 'CMakeLists.txt'
+      - 'Common/**'
+      - 'DevKit/**'
+      - 'scripts/build-android.sh'
+      - 'tests/**'
+      - '.github/workflows/android-devkit.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-devkit-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portability-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        # CLI11 2.2 and other legacy dependencies require CMake 3.x.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/devkit-tools"
+          "$RUNNER_TEMP/devkit-tools/bin/pip" install 'cmake==3.31.10' ninja
+          echo "$RUNNER_TEMP/devkit-tools/bin" >> "$GITHUB_PATH"
+      - name: Configure standalone DevKit
+        run: cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNKHOOK_BUILD_RUNTIME=OFF -DNKHOOK_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build/host --target DevKit DevKitPortabilityTests --parallel 2
+      - name: Test
+        run: ctest --test-dir build/host --output-on-failure
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        # CLI11 2.2 and other legacy dependencies require CMake 3.x.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/devkit-tools"
+          "$RUNNER_TEMP/devkit-tools/bin/pip" install 'cmake==3.31.10' ninja
+          echo "$RUNNER_TEMP/devkit-tools/bin" >> "$GITHUB_PATH"
+      - name: Install Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Cross-compile DevKit and regression tests
+        run: scripts/build-android.sh '${{ matrix.abi }}'
+      - name: Verify target architecture and PIE
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          binary="build/android/$ABI/DevKit/DevKit"
+          readelf -h "$binary"
+          readelf -h "$binary" | grep -q 'DYN (Position-Independent Executable file)'
+          if [ "$ABI" = arm64-v8a ]; then
+            readelf -h "$binary" | grep -q 'AArch64'
+          else
+            readelf -h "$binary" | grep -q 'ARM'
+          fi
+          if readelf -d "$binary" | grep -q 'libc++_shared.so'; then
+            echo 'The distributable must link libc++ statically' >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DevKit-android-${{ matrix.abi }}
+          path: |
+            build/android/${{ matrix.abi }}/DevKit/DevKit
+            build/android/${{ matrix.abi }}/tests/DevKitPortabilityTests
+            DevKit/README.md
+          if-no-files-found: error

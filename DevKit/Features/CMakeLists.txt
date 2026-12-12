@@ -4,9 +4,13 @@ target_sources(DevKit PRIVATE
 	"Package.cpp"
 	"PackSprite.cpp"
 	"RunMerge.cpp"
-	"RunMod.cpp"
     "Setup.cpp"
 	"SplitSprite.cpp"
 	"Test.cpp"
     "UpdateMod.cpp"
 )
+
+# This feature launches a Windows executable and is not registered on Android.
+if(WIN32)
+    target_sources(DevKit PRIVATE "RunMod.cpp")
+endif()

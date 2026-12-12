@@ -26,11 +26,11 @@ bool Setup::FlagOnly()
 	return true;
 }
 
-#define SETUP_SETTING_CHECK(name, setting) printf("\t"name": %s\n", settings.contains(setting) ? settings[setting].dump().c_str() : "MISSING")
+#define SETUP_SETTING_CHECK(name, setting) printf("\t" name ": %s\n", settings.contains(setting) ? settings[setting].dump().c_str() : "MISSING")
 #define HAS_SETTING(setting) settings.contains(setting)
 
 bool AskYN(std::string question) {
-	char choice;
+	char choice = 'n';
 	do
 	{
 		printf("%s %s\n", question.c_str(), "(y/n)");
@@ -57,8 +57,10 @@ void Setup::Run(std::vector<std::string> args) {
 	if (!settings.is_null()) {
 		Print(LogLevel::INFO, "Current settings:");
 		SETUP_SETTING_CHECK("Game Directory", "gameDir");
-		SETUP_SETTING_CHECK("Executable Name", "exeName");
-		SETUP_SETTING_CHECK("DRM Variant", "drm");
+#ifndef __ANDROID__
+        SETUP_SETTING_CHECK("Executable Name", "exeName");
+        SETUP_SETTING_CHECK("DRM Variant", "drm");
+#endif
 	}
 	else {
 		Print(LogLevel::ERR, "No settings found");
@@ -69,6 +71,22 @@ void Setup::Run(std::vector<std::string> args) {
 	if (!noSettings)
 		clearSettings = AskYN("Would you like to clear all existing setings?");
 
+#ifdef __ANDROID__
+    if (!HAS_SETTING("gameDir") || clearSettings) {
+        while (true) {
+            std::string gameDir = AskStr("Enter the full path to your extracted game data directory (containing Assets):");
+            if (std::cin.fail())
+                return;
+            if (fs::is_directory(fs::path(gameDir) / "Assets")) {
+                settings["gameDir"] = fs::absolute(gameDir).string();
+                settings["drm"] = "ANDROID";
+                settings.erase("exeName");
+                break;
+            }
+            Print(LogLevel::ERR, "The directory must contain an Assets folder readable by this process.");
+        }
+    }
+#else
 	if (!HAS_SETTING("gameDir") || !HAS_SETTING("exeName") || clearSettings) {
 		bool retry = true;
 		do {
@@ -97,5 +115,6 @@ void Setup::Run(std::vector<std::string> args) {
 		}
 	}
 
+#endif
 	Settings::SaveSettings();
 }

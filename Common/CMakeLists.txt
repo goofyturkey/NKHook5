@@ -19,3 +19,6 @@ add_subdirectory(Util)
 
 target_include_directories(Common PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
 target_link_libraries(Common PUBLIC magic_enum nlohmann_json ZipLib CLI11 RapidXML stb)
+
+find_package(Threads REQUIRED)
+target_link_libraries(Common PUBLIC Threads::Threads)

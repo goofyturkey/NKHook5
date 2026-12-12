@@ -1,8 +1,11 @@
 #include "MTImage.h"
 
+#include <stdexcept>
+
 #include <Logging/Logger.h>
 #include <Threading/WorkGroup.h>
 
+#include <cstring>
 #include <mutex>
 #include <string>
 
@@ -103,11 +106,11 @@ bool MTImage::PasteChannel(const MTImage* other, int channel)
 {
 	if (this->GetWidth() != other->GetWidth())
 	{
-		throw std::exception("Width of source and target images do not match in PasteChannel!");
+		throw std::runtime_error("Width of source and target images do not match in PasteChannel!");
 	}
 	if (this->GetHeight() != other->GetHeight())
 	{
-		throw std::exception("Height of source and target images do not match in PasteChannel!");
+		throw std::runtime_error("Height of source and target images do not match in PasteChannel!");
 	}
 
 #pragma omp parallel for
@@ -123,4 +126,5 @@ bool MTImage::PasteChannel(const MTImage* other, int channel)
 
 		this->colors[i] = thisCol;
 	}
+	return true;
 }

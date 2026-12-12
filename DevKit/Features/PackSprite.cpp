@@ -39,7 +39,7 @@ void PackSprite::Run(std::vector<std::string> args)
 {
 	Timer timer("PackSprite");
 	if (args.size() == 0) {
-		Print(LogLevel::ERR, "No sprite file given to %s", this->GetName());
+		Print(LogLevel::ERR, "No sprite file given to %s", this->GetName().c_str());
 	}
 	std::string modName = args[0];
 	std::string spriteName = args[1];

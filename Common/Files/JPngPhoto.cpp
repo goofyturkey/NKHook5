@@ -1,10 +1,14 @@
 #include "JPngPhoto.h"
 
+#include <stdexcept>
+
 #include <Logging/Logger.h>
 
 #include <stb_image.h>
 
 #include <mutex>
+#include <cstring>
+#include <limits>
 
 using namespace Common;
 using namespace Common::Files;
@@ -38,24 +42,28 @@ bool JPngPhoto::OpenRead(std::filesystem::path path)
 	if (!imageStream.is_open())
 		return false;
 	std::vector<uint8_t> imageBytes((std::istreambuf_iterator<char>(imageStream)), std::istreambuf_iterator<char>());
-	uint8_t* imageRaw = imageBytes.data();
-	if (memcmp(imageRaw, "\x89\x50\x4E\x47", 4) == 0)
-	{
-		Print(LogLevel::DEBUG, "Tried to read a JPNG image from a PNG file!");
-		return false;
-	}
-	uint32_t imageSize = imageBytes.size();
+    const uint8_t* imageRaw = imageBytes.data();
+    const size_t imageSize = imageBytes.size();
+    if (imageSize < JPNG_JFIF_PTR || imageSize > static_cast<size_t>(std::numeric_limits<int>::max()))
+        return false;
+    if (std::memcmp(imageRaw, "\x89\x50\x4E\x47", 4) == 0)
+        return false;
 
-	//The jpeg is the start, so just point to the beginning
-	uint32_t* jfifOffset = (uint32_t*)(((size_t)imageRaw) + imageSize - JPNG_JFIF_PTR);
-	uint8_t* jfifData = (uint8_t*)(((size_t)imageRaw) + *jfifOffset);
-
-	//The PNG data pointer is at offset -0x10
-	uint32_t* pngOffset = (uint32_t*)(((size_t)imageRaw) + imageSize - JPNG_PNG_PTR);
-	uint8_t* pngData = (uint8_t*)(((size_t)imageRaw) + *pngOffset);
-
-	uint32_t jfifSize = *pngOffset;
-	uint32_t pngSize = (imageSize - *pngOffset) - JPNG_PNG_PTR;
+    // File offsets are little-endian 32-bit integers, not native pointers.
+    // The trailer is not necessarily aligned: ARMv7 must not dereference a
+    // uint32_t* into this byte buffer.
+    auto readOffset = [imageRaw](size_t pos) -> uint32_t {
+        return uint32_t(imageRaw[pos]) | (uint32_t(imageRaw[pos + 1]) << 8) |
+            (uint32_t(imageRaw[pos + 2]) << 16) | (uint32_t(imageRaw[pos + 3]) << 24);
+    };
+    uint32_t jfifOffset = readOffset(imageSize - JPNG_JFIF_PTR);
+    uint32_t pngOffset = readOffset(imageSize - JPNG_PNG_PTR);
+    if (jfifOffset >= pngOffset || pngOffset >= imageSize - JPNG_PNG_PTR)
+        return false;
+    const uint8_t* jfifData = imageRaw + jfifOffset;
+    const uint8_t* pngData = imageRaw + pngOffset;
+    size_t jfifSize = pngOffset - jfifOffset;
+    size_t pngSize = imageSize - pngOffset - JPNG_PNG_PTR;
 
 	//Reconstruct vectors to make my life easier (vector of file bytes, not colors)
 	std::vector<uint8_t> jfifVec(jfifData, jfifData + jfifSize);
@@ -65,22 +73,25 @@ bool JPngPhoto::OpenRead(std::filesystem::path path)
 	int jfifHeight = 0;
 	int jfifChannels = 0;
 	uint32_t* jfifColors = (uint32_t*)stbi_load_from_memory(jfifVec.data(), jfifVec.size(), &jfifWidth, &jfifHeight, &jfifChannels, STBI_rgb_alpha);
+	if (!jfifColors)
+		return false;
 	std::vector<uint32_t> jfifColorVec(jfifColors, jfifColors + (jfifWidth * jfifHeight));
 
 	int pngWidth = 0;
 	int pngHeight = 0;
 	int pngChannels = 0;
 	uint32_t* pngColors = (uint32_t*)stbi_load_from_memory(pngVec.data(), pngVec.size(), &pngWidth, &pngHeight, &pngChannels, STBI_rgb_alpha);
+	if (!pngColors) {
+		stbi_image_free(jfifColors);
+		return false;
+	}
 	std::vector<uint32_t> pngColorVec(pngColors, pngColors + (pngWidth * pngHeight));
 
-	if (jfifWidth != pngWidth)
-	{
-		throw std::exception("jfifWidth and pngWidth DO NOT MATCH!");
-	}
-	if (jfifHeight != pngHeight)
-	{
-		throw std::exception("jfifWidth and pngWidth DO NOT MATCH!");
-	}
+    if (jfifWidth != pngWidth || jfifHeight != pngHeight) {
+        stbi_image_free(jfifColors);
+        stbi_image_free(pngColors);
+        throw std::runtime_error("JPEG and PNG dimensions do not match in JPNG image");
+    }
 
 	std::vector<uint32_t> jpngColors(jfifColorVec.size());
 #pragma omp parallel for

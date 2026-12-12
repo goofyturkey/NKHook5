@@ -1,5 +1,7 @@
 #include "TextureRules.h"
 
+#include <stdexcept>
+
 using namespace DevKit;
 using namespace DevKit::Util;
 
@@ -36,19 +38,19 @@ Compile::Compile(nlohmann::json document)
 {
 	nlohmann::json sourceDir = document["SourceDir"];
 	if (!sourceDir.is_string()) {
-		throw std::exception("Compile expected SourceDir to be a string, but it was not.");
+		throw std::runtime_error("Compile expected SourceDir to be a string, but it was not.");
 	}
 	this->sourceDir = sourceDir;
 
 	nlohmann::json quality = document["Quality"];
 	if (!quality.is_string()) {
-		throw std::exception("Compile expected Quality to be a string, but it was not.");
+		throw std::runtime_error("Compile expected Quality to be a string, but it was not.");
 	}
 	this->quality = quality;
 
 	nlohmann::json results = document["Results"];
 	if (!results.is_array()) {
-		throw std::exception("Compile expected Results to be a list, but it was not.");
+		throw std::runtime_error("Compile expected Results to be a list, but it was not.");
 	}
 
 	std::vector<CompileResult> result;
@@ -84,7 +86,7 @@ TextureRules::TextureRules(nlohmann::json document)
 {
 	nlohmann::json reflections = document["Reflections"];
 	if (!reflections.is_array()) {
-		throw std::exception("TextureRules expected Reflections to be a list, but it was not.");
+		throw std::runtime_error("TextureRules expected Reflections to be a list, but it was not.");
 	}
 
 	std::vector<std::string> reflectsVec;
@@ -94,7 +96,7 @@ TextureRules::TextureRules(nlohmann::json document)
 
 	nlohmann::json compiles = document["Compiles"];
 	if (!compiles.is_array()) {
-		throw std::exception("TextureRules expected Compiles to be a list, but it was not.");
+		throw std::runtime_error("TextureRules expected Compiles to be a list, but it was not.");
 	}
 
 	std::vector<Compile> compilesVec;

@@ -1,5 +1,7 @@
 #include "ZipBase.h"
 
+#include <algorithm>
+
 #include <Logging/Logger.h>
 
 #include <Util/memstream>
@@ -100,7 +102,7 @@ std::vector<uint8_t> ZipBase::ReadEntry(const std::string& entry)
 
 bool ZipBase::WriteEntry(std::string entry, std::vector<uint8_t> data)
 {
-	std::replace(entry.begin(), entry.end(), '/', '\\');
+	std::replace(entry.begin(), entry.end(), '\\', '/');
 	if (this->archive == nullptr) {
 		Print(LogLevel::ERR, "pArchive was null in write");
 		return false;

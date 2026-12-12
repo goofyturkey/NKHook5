@@ -242,5 +242,6 @@ bool TextureStep::Execute(Project& proj, ZipBase& arch)
 	}
 	catch (std::exception& ex) {
 		Print("Failed to package textures: %s", ex.what());
+		return false;
 	}
 }

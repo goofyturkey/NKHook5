@@ -20,3 +20,5 @@ add_subdirectory(Proj)
 add_subdirectory(Util)
 
 target_link_libraries(DevKit PRIVATE Common binpack)
+
+install(TARGETS DevKit RUNTIME DESTINATION bin)

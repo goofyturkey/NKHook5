@@ -1,99 +1,123 @@
 #include "Logger.h"
 
-#include <stdio.h>
+#include <cstdio>
 #include <iostream>
+#include <mutex>
+#include <vector>
+#ifdef _WIN32
 #include <Windows.h>
+#else
+#include <unistd.h>
+#endif
 
 using namespace Common::Logging;
 
+namespace {
+    std::recursive_mutex outputMutex;
+}
+
 size_t* Logger::GetCursor()
 {
-	size_t loc[2];
-    HANDLE hOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-    CONSOLE_SCREEN_BUFFER_INFO cbsi;
-    GetConsoleScreenBufferInfo(hOutput, &cbsi);
-    loc[0] = cbsi.dwCursorPosition.X;
-    loc[1] = cbsi.dwCursorPosition.Y;
-	return loc;
+    // Retain the existing pointer API without returning a dangling stack pointer.
+    static thread_local size_t loc[2] = {};
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO cbsi{};
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &cbsi)) {
+        loc[0] = cbsi.dwCursorPosition.X;
+        loc[1] = cbsi.dwCursorPosition.Y;
+    }
+#endif
+    // POSIX terminals do not expose a synchronous cursor query. Progress uses
+    // carriage returns there, so no terminal input needs to be consumed.
+    return loc;
 }
 
 void Logger::SetCursor(size_t x, size_t y)
 {
-    HANDLE hOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-    COORD coord;
-    coord.X = x;
-    coord.Y = y;
-    SetConsoleCursorPosition(hOutput, coord);
+    std::lock_guard<std::recursive_mutex> guard(outputMutex);
+#ifdef _WIN32
+    COORD coord{static_cast<SHORT>(x), static_cast<SHORT>(y)};
+    SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), coord);
+#else
+    if (isatty(STDOUT_FILENO))
+        std::cout << "\033[" << y + 1 << ';' << x + 1 << 'H' << std::flush;
+#endif
 }
 
 size_t Logger::Print(const char* fmt, ...)
 {
-	va_list lst;
-	va_start(lst, fmt);
-	size_t len = Logger::VPrint(LogLevel::INFO, fmt, lst);
-	va_end(lst);
+    va_list lst;
+    va_start(lst, fmt);
+    size_t len = Logger::VPrint(LogLevel::INFO, fmt, lst);
+    va_end(lst);
     return len;
 }
 
 size_t Logger::Print(LogLevel level, const char* fmt, ...)
 {
-	va_list lst;
-	va_start(lst, fmt);
-	size_t len = Logger::VPrint(level, fmt, lst);
-	va_end(lst);
+    va_list lst;
+    va_start(lst, fmt);
+    size_t len = Logger::VPrint(level, fmt, lst);
+    va_end(lst);
     return len;
 }
 
 size_t Logger::VPrint(LogLevel level, const char* fmt, va_list lst)
 {
-    std::ostream* tgtStream = &std::cout;
-    size_t required = vsnprintf(nullptr, 0, fmt, lst) + 1;
-    if (required < 2) {
+    std::lock_guard<std::recursive_mutex> guard(outputMutex);
+    // ARM va_list implementations may be consumed by vsnprintf. Never reuse
+    // the same list for sizing and formatting (even on platforms where it works).
+    va_list sizing;
+    va_copy(sizing, lst);
+    int length = std::vsnprintf(nullptr, 0, fmt, sizing);
+    va_end(sizing);
+    if (length <= 0)
         return 0;
-    }
-    char* buffer = new char[required];
-    vsprintf_s(buffer, required, fmt, lst);
-    HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
-    switch (level) {
-    case LogLevel::SUCCESS: {
-        SetConsoleTextAttribute(hConsole, 10);
-        break;
-    }
-    case LogLevel::DEBUG:
-#ifndef _DEBUG
-    {
-        break;
-    }
+    std::vector<char> buffer(static_cast<size_t>(length) + 1);
+    va_list formatting;
+    va_copy(formatting, lst);
+    std::vsnprintf(buffer.data(), buffer.size(), fmt, formatting);
+    va_end(formatting);
+
+    bool errorStream = level == LogLevel::ERR || level == LogLevel::WARNING;
+#ifdef _DEBUG
+    errorStream = errorStream || level == LogLevel::DEBUG;
 #endif
-    case LogLevel::WARNING: {
-        tgtStream = &std::cerr;
-        SetConsoleTextAttribute(hConsole, 14);
-        break;
-    }
-    case LogLevel::ERR: {
-        tgtStream = &std::cerr;
-        SetConsoleTextAttribute(hConsole, 12);
-        break;
-    }
-    case LogLevel::INFO:
-    default: {
-        SetConsoleTextAttribute(hConsole, 7);
-        break;
-    }
-    }
-    *tgtStream << buffer << std::endl << std::flush;
-    return required;
+    std::ostream& stream = errorStream ? std::cerr : std::cout;
+#ifdef _WIN32
+    HANDLE console = GetStdHandle(errorStream ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+    WORD color = level == LogLevel::SUCCESS ? 10 :
+        level == LogLevel::ERR ? 12 : errorStream ? 14 : 7;
+    SetConsoleTextAttribute(console, color);
+#endif
+    stream << buffer.data() << std::endl;
+#ifdef _WIN32
+    SetConsoleTextAttribute(console, 7);
+#endif
+    return buffer.size();
 }
 
 void Logger::Progress(size_t index, size_t max, const char* fmt, ...)
 {
+    std::lock_guard<std::recursive_mutex> guard(outputMutex);
+#ifdef _WIN32
     size_t* pos = Logger::GetCursor();
-    Logger::SetCursor(pos[0], pos[1] - 1);
+    Logger::SetCursor(0, pos[1] == 0 ? 0 : pos[1] - 1);
+#else
+    // Redirected output stays plain text; interactive terminals update in place.
+    if (isatty(STDOUT_FILENO))
+        std::cout << '\r';
+#endif
     va_list lst;
     va_start(lst, fmt);
-    size_t len = Logger::Print(LogLevel::INFO, fmt, lst);
+    std::vprintf(fmt, lst);
     va_end(lst);
-    pos = Logger::GetCursor();
-    Logger::SetCursor(pos[0]+len-1, pos[1]-1);
-    Logger::Print("( %d / %d )", index, max);
+    std::printf("( %zu / %zu )", index, max);
+#ifdef _WIN32
+    std::printf("\n");
+#else
+    if (!isatty(STDOUT_FILENO) || index >= max)
+        std::printf("\n");
+#endif
+    std::fflush(stdout);
 }

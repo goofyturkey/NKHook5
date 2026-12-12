@@ -1,6 +1,12 @@
 # NKHook5
 A mod loader for Bloons TD 5 that greatly extends modding capabilities
 
+## Android DevKit
+
+The standalone DevKit supports Android ARM64 (`arm64-v8a`) and ARM32
+(`armeabi-v7a`) builds. See the [Android build and usage guide](DevKit/README.md#android-arm64-and-arm32).
+The game hook and bootstrapper remain Windows-only.
+
 # Installing NKHook5
 1. Download wininet.dll (This is the bootstrapper)
 2. Download NKHook5.dll (This is the mod loader)

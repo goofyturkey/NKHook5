@@ -26,3 +26,4 @@ mdkconf.json
 !**/ziplib/Release/*.lib
 cmake-build-debug/
 cmake-build-release/
+.venv/
