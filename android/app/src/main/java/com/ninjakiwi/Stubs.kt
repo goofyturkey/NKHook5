@@ -204,6 +204,23 @@ class PlayServicesInterface {
 
     external fun PlayServices_GotPlayerDetails(playerId: String?, displayName: String?)
 
+    /**
+     * Up-calls the engine resolves on this class, recovered from the armeabi-v7a
+     * `CJavaClass::Call` sites (`0x527550`). Each is `(name, signature)`:
+     * `Init (ZILjava/lang/String;)V` @`0x57708e`, `Connect (Z)V` @`0x5772f8`,
+     * `GetPlayerDetails ()V` @`0x576cd4`, `GetFriendDetails ()V` @`0x576db6`,
+     * `OpenAchievementView ()V` @`0x577566`.
+     */
+    fun Init(flag: Boolean, value: Int, message: String?) { /* no-op */ }
+
+    fun Connect(flag: Boolean) { /* no-op */ }
+
+    fun GetPlayerDetails() { /* no-op */ }
+
+    fun GetFriendDetails() { /* no-op */ }
+
+    fun OpenAchievementView() { /* no-op */ }
+
     /** `(Ljava/lang/String;F)V` — achievement id + progress. */
     fun SubmitAchievement(id: String?, progress: Float) { /* no-op */ }
 
@@ -249,8 +266,11 @@ class PlayServicesInterface {
 
 /** Attribution / install tracking. */
 class NKAttribution {
-    /** `()Ljava/lang/String;` */
+    /** `()Ljava/lang/String;` — recovered up-call @`0x5d0b04`. */
     fun getAppSetId(): String = ""
+
+    /** `()V` — recovered up-call @`0x5d09fe`. */
+    fun requestAppSetID() { /* no-op */ }
 
     fun start() { /* no-op */ }
     fun stop() { /* no-op */ }
