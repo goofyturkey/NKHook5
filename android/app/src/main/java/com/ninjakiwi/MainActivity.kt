@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private var surfaceReady = false
     @Volatile private var stopFrameLoop = false
     @Volatile private var frameLoopActive = false
+    private var frameCount = 0L
 
     companion object {
         /**
@@ -245,6 +246,11 @@ class MainActivity : Activity() {
                     stopFrameLoop = true
                     frameLoopActive = false
                     return
+                }
+                // One line a second: without it a black screen cannot be told
+                // apart from a loop that is running but not drawing.
+                if (++frameCount % 60L == 1L) {
+                    com.nkhook.android.JavaTrace.log("tick frame $frameCount")
                 }
                 Choreographer.getInstance().postFrameCallback(this)
             }

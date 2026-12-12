@@ -385,6 +385,18 @@ Order of likelihood for first-run failure:
    (rather than the Java shell), the rehost will fail. The fallback is a root
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
    there. The hook layer is identical; only the loader's entry point changes.
+7. **Frame loop / black screen.** `nativeTick()` is the engine's per-frame
+   entry point: one call updates, renders and presents. It is a `RegisterNatives`
+   callback, so *Java* has to call it — the engine does not start its own frame
+   thread. `com/ninjakiwi/MainActivity.kt` declared the method but never called
+   it, so the engine never left its init path and the window stayed black on
+   device (in both the `hooks=true` and `hooks=false` runs). The fix is
+   `startFrameLoop()`, a `Choreographer` callback that re-posts itself and calls
+   `nativeTick()` while `surfaceReady`. Startup order matches the Switch
+   reimplementation: `nativeSurfaceCreated` → `nativeResize` → `nativeResume` →
+   tick. If the screen is black with no abort and no `nativeTick failed` in
+   logcat, the loop is not running (check that `surfaceChanged` fired and that
+   `stopFrameLoop` was not set by an early `onPause`).
 
 ### 7.6 Diagnostics: file log, crash report, hook switch
 
