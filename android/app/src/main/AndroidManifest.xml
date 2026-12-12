@@ -31,6 +31,7 @@
         android:required="true" />
 
     <application
+        android:name=".NKApp"
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"

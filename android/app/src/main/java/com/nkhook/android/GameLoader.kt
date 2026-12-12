@@ -92,6 +92,12 @@ object GameLoader {
         JavaTrace.log("prepare: step 1 ok")
         gameAssets = assetManager
 
+        // The game's assets also have to be reachable through *this* app's
+        // AssetManager: a shell library loaded with System.load opens its config
+        // through the process's own AssetManager, not through the one we hand
+        // to the engine.
+        GamePackageUtils.mergeGameAssets(context, packageInfo)
+
         // 2. Load the game's native library (and its dependencies).
         JavaTrace.log("prepare: step 2 begin")
         NKLog.i(TAG, "step 2: loading lib${Constants.GAME_LIB_NAME}.so")

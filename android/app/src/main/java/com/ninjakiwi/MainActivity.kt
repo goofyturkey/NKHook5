@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.AssetManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -114,6 +115,17 @@ class MainActivity : Activity() {
     private external fun nativeKeyboardHidden()
 
     // ---- Activity lifecycle ------------------------------------------------
+
+    /**
+     * `super.getAssets()` is the launcher's AssetManager: this activity lives in
+     * the launcher's package, so it cannot see the game's assets. A shell
+     * library loaded with `System.load` (`libPDALIFE.so`) opens its config
+     * through `AssetManager.open(...)`, and if that misses it leaves a pending
+     * `FileNotFoundException` which CheckJNI turns into a fatal abort on the
+     * library's next JNI call. Report the game's AssetManager instead.
+     */
+    override fun getAssets(): AssetManager =
+        com.nkhook.android.GameLoader.gameAssetManager() ?: super.getAssets()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

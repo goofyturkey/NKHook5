@@ -383,14 +383,24 @@ Order of likelihood for first-run failure:
    show `NoSuchMethodError`. Add the class/method to `com/ninjakiwi/Stubs.kt`.
 5. **`libnative.so` dependencies and the shell's extra modules.** `GameLoader`
    parses `DT_NEEDED` and loads siblings from the game APK; if a dependency
-   lives outside it, add a copy step. Modules the shell loads by name (`libPDALIFE.so`,
-   see `Constants.GAME_EXTRA_LIBS`) are loaded after `libnative.so`; a miss is
-   logged, not fatal.
-6. **pairip / integrity.** If the native library itself enforces integrity
+   lives outside it, add a copy step. Modules the shell loads by name
+   (`libPDALIFE.so`, see `Constants.GAME_EXTRA_LIBS`) are loaded after
+   `libnative.so`; a miss is logged, not fatal.
+6. **`PDALIFE.conf` / asset visibility.** `libPDALIFE.so` opens
+   `PDALIFE.conf` with `AssetManager.open(...)` on the AssetManager it gets
+   from the process. That is the *launcher's* AssetManager, which cannot see
+   the game's assets, so the open throws `FileNotFoundException`; the library
+   then makes another JNI call with the exception still pending and CheckJNI
+   aborts. Three layers fix it: `GamePackageUtils.mergeGameAssets()` adds the
+   game APK's paths to the app-wide AssetManager, and `NKApp` plus the rehosted
+   `com.ninjakiwi.MainActivity` override `getAssets()` to return the game's
+   AssetManager. If the abort persists, the game APK on that device has no
+   `assets/PDALIFE.conf`.
+7. **pairip / integrity.** If the native library itself enforces integrity
    (rather than the Java shell), the rehost will fail. The fallback is a root
    path: `ptrace`/`Zygisk` into the real game process and inject `libnkhook.so`
    there. The hook layer is identical; only the loader's entry point changes.
-7. **Frame loop / black screen.** `nativeTick()` is the engine's per-frame
+8. **Frame loop / black screen.** `nativeTick()` is the engine's per-frame
    entry point: one call updates, renders and presents. It is a `RegisterNatives`
    callback, so *Java* has to call it — the engine does not start its own frame
    thread. `com/ninjakiwi/MainActivity.kt` declared the method but never called

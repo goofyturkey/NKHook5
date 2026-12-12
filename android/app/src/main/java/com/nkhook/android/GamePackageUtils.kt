@@ -84,6 +84,35 @@ object GamePackageUtils {
         }
     }
 
+    /**
+     * Merge the game APK's asset paths into this app's own [AssetManager].
+     *
+     * [gameAssetManager] deliberately returns a *separate* AssetManager (the game
+     * package's own context), because that is what the engine must read. But a
+     * native library the shell loads -- `libPDALIFE.so` -- opens its config with
+     * `AssetManager.open("PDALIFE.conf")` on whatever AssetManager the process
+     * hands it, which is this app's. Without the merge that lookup fails, the
+     * pending `FileNotFoundException` is still set when the library makes its
+     * next JNI call, and CheckJNI aborts the process.
+     *
+     * Best-effort: `addAssetPath` is a hidden API and may be blocked, in which
+     * case the per-context overrides in `NKApp`/`com.ninjakiwi.MainActivity`
+     * cover the same lookup.
+     */
+    fun mergeGameAssets(context: Context, packageInfo: PackageInfo) {
+        val appInfo = packageInfo.applicationInfo ?: return
+        val paths = (appInfo.splitSourceDirs?.toList() ?: emptyList()) +
+                    listOfNotNull(appInfo.sourceDir)
+        for (path in paths) {
+            try {
+                addAssetPath(context.assets, path)
+                NKLog.i(TAG, "merged game assets from $path")
+            } catch (e: Throwable) {
+                NKLog.w(TAG, "could not merge game assets from $path: ${e.message}")
+            }
+        }
+    }
+
     /** Reflect the hidden AssetManager.addAssetPath; tolerated if blocked. */
     @SuppressLint("DiscouragedPrivateApi", "PrivateApi")
     private fun addAssetPath(assetManager: AssetManager, path: String?) {
