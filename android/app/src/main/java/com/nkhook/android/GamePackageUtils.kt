@@ -7,6 +7,8 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.os.Build
+import java.io.File
+import java.util.zip.ZipFile
 
 /**
  * Helpers for reading the installed game's APK: its native libraries and its
@@ -51,6 +53,72 @@ object GamePackageUtils {
      */
     private fun getNativeLibraryDirectory(appInfo: ApplicationInfo): String =
         appInfo.nativeLibraryDir ?: ""
+
+    /**
+     * Every native library the installed game ships for this process's ABI,
+     * without the `lib` prefix / `.so` suffix.
+     *
+     * The original Java shell loaded these with `System.loadLibrary(...)`;
+     * the rehost has to do the same, or a module the engine loads later (or an
+     * optional renderer the shell started up) is simply missing. The normal
+     * case is the directory the package manager extracted to; when the game
+     * ships `extractNativeLibs=false` that directory is empty and the names
+     * are read out of the APK instead.
+     */
+    fun gameLibraryNames(appInfo: ApplicationInfo): List<String> {
+        val dir = appInfo.nativeLibraryDir
+        if (!dir.isNullOrEmpty()) {
+            val found = File(dir).listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".so") }
+                ?.map { it.name.removePrefix("lib").removeSuffix(".so") }
+            if (!found.isNullOrEmpty()) return found.sorted()
+        }
+
+        val abi = gameAbi(appInfo) ?: return emptyList()
+        val prefix = "lib/$abi/"
+        val names = mutableListOf<String>()
+        for (apk in gameApks(appInfo)) {
+            try {
+                ZipFile(apk).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val n = entries.nextElement().name
+                        if (n.startsWith(prefix) && n.endsWith(".so")) {
+                            names.add(n.removePrefix(prefix).removeSuffix(".so"))
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Unreadable APK; try the next split.
+            }
+        }
+        return names.distinct().sorted()
+    }
+
+    /** The APKs (base + splits) that make up the installed game. */
+    fun gameApks(appInfo: ApplicationInfo): List<String> =
+        (appInfo.splitSourceDirs?.toList() ?: emptyList()) + listOfNotNull(appInfo.sourceDir)
+
+    /**
+     * The ABI to read out of the APK when the package manager did not extract
+     * the libraries. Prefers the first of [Build.SUPPORTED_ABIS] that actually
+     * contains `libnative.so`, so a multi-ABI APK is not read with the wrong
+     * ABI on an armv7 device.
+     */
+    fun gameAbi(appInfo: ApplicationInfo): String? {
+        val apks = gameApks(appInfo)
+        for (abi in Build.SUPPORTED_ABIS) {
+            val entry = "lib/$abi/lib${Constants.GAME_LIB_NAME}.so"
+            for (apk in apks) {
+                try {
+                    ZipFile(apk).use { zip -> if (zip.getEntry(entry) != null) return abi }
+                } catch (_: Exception) {
+                    // Not a readable APK; try the next one.
+                }
+            }
+        }
+        return Build.SUPPORTED_ABIS.firstOrNull()
+    }
 
     /**
      * An [AssetManager] that resolves the game's assets.

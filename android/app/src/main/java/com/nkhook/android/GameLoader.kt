@@ -149,7 +149,7 @@ object GameLoader {
         val path = GamePackageUtils.getGameLibraryPath(appInfo, Constants.GAME_LIB_NAME)
         NKLog.i(TAG, "game native library path: $path")
         return try {
-            loadLibraryPath(context, appInfo, Constants.GAME_LIB_NAME, path)
+            loadAllGameLibraries(context, appInfo)
             true
         } catch (e: UnsatisfiedLinkError) {
             // A different app's native dir may be outside our linker namespace.
@@ -159,6 +159,101 @@ object GameLoader {
             System.load(copy)
             true
         }
+    }
+
+    /**
+     * Loads every native library the game APK ships, not just `libnative.so`
+     * and its `DT_NEEDED` closure.
+     *
+     * The original Java shell called `System.loadLibrary(...)` for each of
+     * them. The rehost is a from-scratch shell, so without this an optional
+     * module the engine (or the shell itself) loads later is missing. The
+     * recursive walk loads a library's own `DT_NEEDED` siblings first, so the
+     * order is a valid topological order rather than whatever the APK lists.
+     */
+    private fun loadAllGameLibraries(context: Context, appInfo: ApplicationInfo) {
+        val names = GamePackageUtils.gameLibraryNames(appInfo)
+        NKLog.i(TAG, "game libraries: ${names.joinToString(", ")}")
+        JavaTrace.log("game libraries: ${names.joinToString(", ")}")
+
+        if (names.isEmpty()) {
+            // No enumerable list (a stub/split-only install): fall back to the
+            // DT_NEEDED walk for libnative alone.
+            loadLibraryPath(
+                context, appInfo, Constants.GAME_LIB_NAME,
+                GamePackageUtils.getGameLibraryPath(appInfo, Constants.GAME_LIB_NAME)
+            )
+            return
+        }
+
+        val loaded = mutableSetOf<String>()
+        // libnative first: its dependencies are what the engine needs.
+        loadLibraryTree(context, appInfo, Constants.GAME_LIB_NAME, names, loaded)
+        if (Constants.GAME_LIB_NAME !in loaded) {
+            throw UnsatisfiedLinkError("lib${Constants.GAME_LIB_NAME}.so could not be loaded")
+        }
+        // Then anything else the APK ships, dependencies already satisfied.
+        for (name in names) {
+            if (name == Constants.GAME_LIB_NAME) continue
+            loadLibraryTree(context, appInfo, name, names, loaded)
+        }
+    }
+
+    /** Depth-first: a library's game-provided DT_NEEDED siblings before it. */
+    private fun loadLibraryTree(
+        context: Context,
+        appInfo: ApplicationInfo,
+        name: String,
+        names: List<String>,
+        loaded: MutableSet<String>
+    ): Boolean {
+        if (!loaded.add(name)) return true
+        val path = GamePackageUtils.getGameLibraryPath(appInfo, name)
+        val needed = try {
+            neededLibraries(path)
+        } catch (e: Exception) {
+            NKLog.w(TAG, "could not read DT_NEEDED for $name", e)
+            emptyList()
+        }
+        for (dep in needed) {
+            val depName = dep.removePrefix("lib").removeSuffix(".so")
+            if (depName == name) continue
+            if (depName in names) loadLibraryTree(context, appInfo, depName, names, loaded)
+        }
+        return loadOne(context, appInfo, name, path)
+    }
+
+    /** One library, from its extracted path or, failing that, from the APK. */
+    private fun loadOne(
+        context: Context,
+        appInfo: ApplicationInfo,
+        name: String,
+        path: String
+    ): Boolean {
+        val ok = try {
+            NKLog.i(TAG, "System.load($path)")
+            JavaTrace.log("System.load($path)")
+            System.load(path)
+            true
+        } catch (e: UnsatisfiedLinkError) {
+            // A different app's native dir may be outside our linker namespace.
+            NKLog.w(
+                TAG, "direct load of lib$name.so rejected (${e.message}); " +
+                     "copying to cache", e
+            )
+            try {
+                System.load(copyToCache(context, appInfo, name, path))
+                true
+            } catch (e2: Throwable) {
+                NKLog.w(TAG, "lib$name.so not loaded: ${e2.message}")
+                false
+            }
+        }
+        if (ok) {
+            JavaTrace.log("System.load(lib$name.so) returned")
+            NKLog.i(TAG, "lib$name.so loaded")
+        }
+        return ok
     }
 
     /** Loads a library plus any DT_NEEDED siblings that ship in the game APK. */
@@ -212,10 +307,9 @@ object GameLoader {
         // extractNativeLibs=false: the library is still inside an APK/split.
         // Pull the entry out with ZipFile rather than the hidden
         // AssetManager.openNonAssetFd, which is not in the public SDK.
-        val abi = android.os.Build.SUPPORTED_ABIS[0]
+        val abi = GamePackageUtils.gameAbi(appInfo) ?: android.os.Build.SUPPORTED_ABIS[0]
         val entry = "lib/$abi/lib$name.so"
-        val apks = (appInfo.splitSourceDirs?.toList() ?: emptyList()) + appInfo.sourceDir
-        for (apk in apks) {
+        for (apk in GamePackageUtils.gameApks(appInfo)) {
             try {
                 java.util.zip.ZipFile(apk).use { zip ->
                     val e = zip.getEntry(entry) ?: return@use
