@@ -9,24 +9,37 @@ package com.ninjakiwi
  * behave the way the Switch port's offline shell does: the user owns the game,
  * nothing is purchasable, no ads, no network.
  *
- * Method signatures follow the up-call table recovered from libnative's
- * RegisterNatives data (see ANDROID_PORT.md). Anything not listed here will
- * fail to resolve; the engine is generally tolerant of a missing store/ads
- * backend but not of a missing class.
+ * Every name *and* JNI signature below was recovered from the armeabi-v7a
+ * libnative.so (see ANDROID_PORT.md §7.8). A `GetMethodID`/`GetFieldID` that
+ * misses throws `NoSuchMethodError`/`NoSuchFieldError`, and the engine's next
+ * JNI call then trips CheckJNI and aborts — so these are load-bearing, not
+ * decoration.
  */
 
-/** Licensing: always report the user owns the game. */
-class LicenseChecker {
+/**
+ * Licensing. The engine's `GoogleLicensing.cpp` resolves
+ * `check(Ljava/lang/String;)V` on this class.
+ */
+open class LicenseChecker {
+    /** `(Ljava/lang/String;)V` — payload / order id check. */
+    fun check(payload: String?) { /* licensed: the user owns the game */ }
+
     fun checkAccess(): Boolean = true
-    fun check(): Boolean = true
+
     fun isLicensed(): Boolean = true
 }
 
-/** Store / billing: nothing purchasable. */
+/** The Google Play flavour; same answer as the base class. */
+class GoogleLicenseChecker : LicenseChecker()
+
+/**
+ * Store / billing: nothing purchasable, so the engine stays on its offline
+ * path. Method signatures are the ones `DroidStoreInterface.cpp` resolves.
+ */
 open class Store {
-    // Callbacks the engine registers natively on this class (see
-    // ANDROID_PORT.md §7.8). Declared so RegisterNatives succeeds; nothing in
-    // the launcher calls them, because billing is disabled.
+    // Callbacks the engine registers natively on this class. Declared so
+    // RegisterNatives succeeds; nothing in the launcher calls them, because
+    // billing is disabled.
     private external fun _native_updateTransactionCallback(
         orders: Array<Order>, index: Int, flag: Boolean
     )
@@ -38,25 +51,112 @@ open class Store {
     private external fun _native_cancelTransactionCallback(flag: Boolean)
     private external fun _native_completeRestoreCallback()
 
-    class Order
-    class Product
+    /** `(Z)V` — the store implementation the engine picked. */
+    constructor(useGoogle: Boolean)
+
+    constructor()
+
+    /** Product record; all five fields are `Ljava/lang/String;`. */
+    class Product {
+        var ID: String = ""
+        var Name: String = ""
+        var Description: String = ""
+        var Price: String = ""
+        var CurrencyCode: String = ""
+    }
+
+    /** Order record; field names come from `DroidStoreInterface.cpp`. */
+    class Order {
+        var sProductID: String = ""
+        var nPurchaseState: Int = 0
+        var sPayload: String = ""
+        var sSig: String = ""
+        var sToken: String = ""
+        var bIsAcknowledged: Boolean = false
+    }
+
+    // ---- store API the engine resolves by name+signature ------------------
 
     fun isBillingSupported(): Boolean = false
-    fun queryProducts(): List<Any> = emptyList()
-    fun getProducts(): List<Any> = emptyList()
-    fun requestProductInfo(): List<Any> = emptyList()
-    fun requestPurchase(product: String?): Boolean = false
+
+    fun queryProducts(): Array<Any> = emptyArray()
+
+    fun getProducts(): Array<Any> = emptyArray()
+
+    /** `([Ljava/lang/String;[Ljava/lang/String;)I` */
+    fun requestProductInfo(products: Array<String>?, skus: Array<String>?): Int = 0
+
+    /** `(Ljava/lang/String;Ljava/lang/String;ZZ)I` */
+    fun requestPurchase(product: String?, orderId: String?, a: Boolean, b: Boolean): Int = 0
+
+    /** `(Ljava/lang/String;Ljava/lang/String;I)V` */
+    fun missingGoogleOrderId(orderId: String?, productId: String?, state: Int) { /* no-op */ }
+
+    fun requestRestorePurchases(): Int = 0
+
+    fun requestSubscriptions(): Int = 0
+
+    fun refreshPurchases(): Int = 0
+
+    /** `([Ljava/lang/String;)I` */
+    fun consumeOrders(orders: Array<String>?): Int = 0
+
+    /** `([Ljava/lang/String;)I` */
+    fun acknowledgeOrders(orders: Array<String>?): Int = 0
+
+    /** `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I` */
+    fun verifyPayload(payload: String?, sig: String?, token: String?): Int = 1
+
+    fun terminate() { /* no-op */ }
+
+    // Convenience aliases other Ninja Kiwi shells use.
     fun purchase(product: String?): Boolean = false
     fun buy(product: String?): Boolean = false
     fun restorePurchases(): Boolean = false
     fun consume(product: String?): Boolean = false
     fun consumeOrders(): Boolean = false
-    fun verifyPayload(payload: String?): Boolean = true
-    fun terminate() { /* no-op */ }
 }
 
-/** Ads (IronSource): never available. */
+/**
+ * The store backends the engine picks between. They exist because the engine
+ * resolves their class by name; every method they answer is inherited from
+ * [Store], so `GetMethodID` finds it through the superclass.
+ */
+class GoogleStore : Store(true)
+class AmazonStore : Store(false)
+class NoStore : Store(false)
+
+/** Ads (IronSource): never available, and every callback is a no-op. */
 class IronSourceInterface {
+    // RegisterNatives table (11 entries) — the engine binds these as native
+    // methods, so the class must declare them or the whole registration fails.
+    private external fun nativeOnRewardedVideoAdOpened()
+    private external fun nativeOnRewardedVideoAdClosed()
+    private external fun nativeOnRewardedVideoAvailabilityChanged(available: Boolean)
+    private external fun nativeOnRewardedVideoAdShowFailed()
+    private external fun nativeOnRewardedVideoAdRewarded(unit: String?, amount: Int)
+    private external fun nativeOnInterstitialAdReady()
+    private external fun nativeOnInterstitialAdLoadFailed()
+    private external fun nativeOnInterstitialAdOpened()
+    private external fun nativeOnInterstitialAdClosed()
+    private external fun nativeOnInterstitialAdShowSucceeded()
+    private external fun nativeOnInterstitialAdShowFailed()
+
+    /** `(Ljava/lang/String;)V` */
+    fun showRewardedVideo(unit: String?) { /* no ads */ }
+
+    /** `(Ljava/lang/String;)Z` */
+    fun isRewardedVideoAvailable(unit: String?): Boolean = false
+
+    /** `(Ljava/lang/String;Ljava/lang/String;Z)V` */
+    fun initAdQuality(appId: String?, key: String?, flag: Boolean) { /* no-op */ }
+
+    fun showInterstitial(unit: String?) { /* no-op */ }
+
+    fun loadInterstitial(unit: String?) { /* no-op */ }
+
+    fun showOfferwall(unit: String?) { /* no-op */ }
+
     fun isReady(): Boolean = false
     fun isAvailable(): Boolean = false
     fun init() { /* no-op */ }
@@ -64,13 +164,25 @@ class IronSourceInterface {
     fun load() { /* no-op */ }
 }
 
-/** Play services: offline, not signed in, empty data. */
+/** Play services: offline, not signed in, empty-but-valid data. */
 class PlayServicesInterface {
+    /** `(Ljava/lang/String;F)V` — achievement id + progress. */
+    fun SubmitAchievement(id: String?, progress: Float) { /* no-op */ }
+
+    /** `(IILandroid/content/Intent;)V` */
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) { /* no-op */ }
+
+    /** `(Ljava/lang/String;Ljava/lang/String;)V` */
+    fun SubmitScore(leaderboard: String?, score: String?) { /* no-op */ }
+
     fun isSignedIn(): Boolean = false
     fun isConnected(): Boolean = false
     fun isAvailable(): Boolean = false
     fun isSupported(): Boolean = false
     fun isEnabled(): Boolean = false
+
+    // Object-returning getters must be non-NULL or the engine dereferences
+    // NULL and dies; empty strings are the safe answer.
     fun getPlayerId(): String = ""
     fun getPlayerID(): String = ""
     fun getAccountId(): String = ""
@@ -79,60 +191,67 @@ class PlayServicesInterface {
     fun getNickname(): String = "Player"
     fun getToken(): String = ""
     fun getAuthCode(): String = ""
-    fun getFriends(): List<Any> = emptyList()
-    fun getInvites(): List<Any> = emptyList()
-    fun getPlayers(): List<Any> = emptyList()
+    fun getFriends(): Array<Any> = emptyArray()
+    fun getInvites(): Array<Any> = emptyArray()
+    fun getPlayers(): Array<Any> = emptyArray()
+    fun getPlayerDetails(): PlayerDetails = PlayerDetails()
+
     fun login() { /* no-op */ }
     fun logout() { /* no-op */ }
     fun unlock() { /* no-op */ }
     fun submit() { /* no-op */ }
     fun load() { /* no-op */ }
+
+    /** Player record; both fields are `Ljava/lang/String;`. */
+    class PlayerDetails {
+        var playerID: String = ""
+        var displayName: String = ""
+    }
 }
 
-/** Attribution / notifications: no-ops. */
+/** Attribution / install tracking. */
 class NKAttribution {
+    /** `()Ljava/lang/String;` */
+    fun getAppSetId(): String = ""
+
     fun start() { /* no-op */ }
     fun stop() { /* no-op */ }
 }
 
-class Notifications {
-    fun schedule() { /* no-op */ }
-    fun cancel() { /* no-op */ }
-}
-
 /**
- * Static ad/store callbacks the engine fires into Java. The original shell
- * declared these as native methods; here they are plain no-ops so the class
- * resolves and the calls land somewhere harmless.
+ * Push notifications. `C_NotificationsAndroid::Init()` resolves six methods on
+ * this class and logs (but survives) a failure, so a wrong signature here is
+ * not fatal — still, they are declared to the recovered signatures.
  */
-object JniToCpp {
-    @JvmStatic fun didCacheInterstitial(str: String?) {}
-    @JvmStatic fun didClickInterstitial() {}
-    @JvmStatic fun didCloseInterstitial() {}
-    @JvmStatic fun didDismissInterstitial() {}
-    @JvmStatic fun everyplayRecordingStopped() {}
-    @JvmStatic fun googlePlaySignedIn() {}
-    @JvmStatic fun hideLoadingCircle() {}
-    @JvmStatic fun itemPurchased(str: String) {}
-    @JvmStatic fun itemRefunded(str: String) {}
-    @JvmStatic fun promoImageDownloaded() {}
-    @JvmStatic fun resumeSound() {}
-    @JvmStatic fun rewardedVideoAdFinished(i: Int) {}
-    @JvmStatic fun rewardedVideoAdHidden() {}
-    @JvmStatic fun setupHSSAssets(str: String?, str2: String?) {}
-    @JvmStatic fun showInterstitialFailed() {}
-    @JvmStatic fun userDidAttemptToRateApp() {}
-    @JvmStatic fun videoAdHidden() {}
-    @JvmStatic fun videoAdShowed() {}
-    @JvmStatic fun filesPicked(files: Array<String>) {}
-    @JvmStatic fun fileShareFinished(success: Boolean) {}
-    @JvmStatic fun textInputCaretToEnd() {}
-    @JvmStatic fun textInputDone() {}
+class Notifications {
+    /** `(JLjava/lang/String;Ljava/lang/String;I)V` */
+    fun ScheduleNotifications(
+        whenMs: Long, title: String?, body: String?, kind: Int
+    ) { /* no-op */ }
+
+    /** `()V` — recovered signature. */
+    fun CancelNotifications() { /* no-op */ }
+
+    /** `(ILjava/lang/String;)V` — older shells pass an id and a tag. */
+    fun CancelNotifications(id: Int, tag: String?) { /* no-op */ }
+
+    /** `()V` */
+    fun Init() { /* no-op */ }
+
+    /** `(ILjava/lang/String;)V` */
+    fun setGroupSummaryText(id: Int, text: String?) { /* no-op */ }
+
+    /** `()V` */
+    fun RegisterForPushNotifications() { /* no-op */ }
+
+    /** `()Ljava/lang/String;` */
+    fun GetFirebaseToken(): String = ""
 }
 
 /**
- * Music player handle. The engine passes the returned object back to
- * playMusic/pauseMusic/...; we hand back a fresh handle each time.
+ * Music player handle. The engine passes the object returned by
+ * `MainActivity.loadMusic` back to playMusic/pauseMusic/..., so it only needs
+ * to be a stable non-NULL reference.
  */
 class CustomMediaPlayer {
     private var playing = false

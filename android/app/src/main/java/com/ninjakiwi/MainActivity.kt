@@ -2,13 +2,16 @@ package com.ninjakiwi
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -16,8 +19,7 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
+import android.graphics.PixelFormat
 
 /**
  * The rehosted Bloons TD 5 activity.
@@ -28,20 +30,49 @@ import javax.microedition.khronos.opengles.GL10
  * native method signatures.
  *
  * The class is a from-scratch reimplementation of the small Java shell the
- * engine expects (GLSurfaceView + JNI callbacks + storage/device getters). It is
- * not the game's original code.
+ * engine expects (surface + JNI callbacks + storage/device getters). It is not
+ * the game's original code.
+ *
+ * # Why the up-call surface is so large
+ *
+ * The engine does not only use the RegisterNatives callbacks. It builds a
+ * `CJavaClass` from the activity (GetObjectClass + NewGlobalRef) and then calls
+ * `GetMethodID` for every Java method it wants, by name *and* JNI signature
+ * (`0x501868` is the GetMethodID wrapper, `0x527aec`/`0x527550` are generic
+ * call trampolines). A lookup that misses throws `NoSuchMethodError`; because
+ * the engine immediately makes another JNI call afterwards, the pending
+ * exception trips CheckJNI and aborts the process with SIGABRT.
+ *
+ * So: every method the engine resolves must exist here with the exact
+ * signature it asks for. The signatures below were recovered from the
+ * armeabi-v7a libnative.so by disassembling the GetMethodID sites and resolving
+ * their PC-relative name/signature literal pairs (ANDROID_PORT.md §7.8); the
+ * return types cross-check against the engine's own numeric method table.
+ *
+ * Methods the v7a binary never resolves are included anyway (harmless extra
+ * methods), because the arm64 build resolves a superset and the same source is
+ * compiled for both ABIs.
  */
 class MainActivity : Activity() {
 
     private var surfaceView: SurfaceView? = null
     private var surfaceReady = false
 
-    // ---- native callbacks (registered by libnative's JNI_OnLoad) ----------
+    companion object {
+        /**
+         * The engine reads these two fields off the activity class. They are
+         * `Context` constants in the original shell; a missing field is a
+         * `NoSuchFieldError`, which aborts exactly like a missing method.
+         */
+        const val WINDOW_SERVICE: String = "window"
+        const val SDK_INT: Int = 19
+    }
 
-    // The set below is the RegisterNatives table recovered from the game's own
-    // libnative.so (24 entries for this class; see ANDROID_PORT.md). A method
-    // the game registers that is missing here makes RegisterNatives fail for
-    // the whole class, so every entry is declared even when nothing calls it.
+    // ---- native callbacks (RegisterNatives, 24 entries) -------------------
+    // A method the game registers that this class does not declare makes
+    // RegisterNatives fail for the whole class, so every entry is declared
+    // even when nothing calls it.
+
     private external fun useImmersiveMode(a: Float, b: Float): Boolean
     private external fun nativeBackPressed()
     private external fun nativeLoad(activity: MainActivity, obj: Any?)
@@ -66,8 +97,16 @@ class MainActivity : Activity() {
     private external fun nativeDeepLinkURI(uri: String?)
     private external fun nativeInputKeyDown(keyCode: Int, metaState: Int)
     private external fun nativeInputKeyUp(keyCode: Int, metaState: Int)
-    private external fun nativeLicenseResult(result: Int, reason: Int)
-    private external fun nativeRVAvailability(available: Boolean)
+
+    // ---- software keyboard (CDroidKeyboard -> MainActivity) ----------------
+    // Recovered from `CDroidKeyboard::CDroidKeyboard()`, which RegisterNatives
+    // four methods. The Switch port documents the contract: the Java side
+    // reports the field's WHOLE text, then "hidden".
+
+    private external fun nativeKeyDown(keyCode: Int, metaState: Int)
+    private external fun nativeBackSpace()
+    private external fun nativeInputTextChanged(text: String?)
+    private external fun nativeKeyboardHidden()
 
     // ---- Activity lifecycle ------------------------------------------------
 
@@ -108,7 +147,6 @@ class MainActivity : Activity() {
         }
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
 
         val sv = SurfaceView(this)
         sv.holder.setFormat(PixelFormat.TRANSLUCENT)
@@ -192,51 +230,321 @@ class MainActivity : Activity() {
         if (hasFocus) nativeGainedAudioFocus() else nativeLostAudioFocus(false)
     }
 
+    /**
+     * `(IILandroid/content/Intent;)V` — the engine resolves this by name too
+     * (`PlayServicesInterface.cpp`), so the override must keep this exact
+     * signature rather than narrow it.
+     */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        nativeOnActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onBackPressed() {
+        nativeBackPressed()
+    }
+
+    // ---- storage paths -----------------------------------------------------
+
+    private fun internalPath(): String = filesDir.absolutePath
+
+    private fun externalFilesPath(): String =
+        getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
+
     // ---- up-calls the engine makes into com.ninjakiwi.MainActivity ---------
+    // Signatures confirmed against the v7a libnative's GetMethodID sites.
 
-    fun getBundleName(): String = packageName
+    /** `()Ljava/lang/String;` — the package the engine thinks it is running in. */
+    fun getBundleName(): String = com.nkhook.android.Constants.GAME_PACKAGE
 
-    fun getDeviceLanguage(): String = "en"
+    /** `()V` */
+    fun quitApplication() {
+        com.nkhook.android.NKLog.i("NKHook5", "up-call quitApplication")
+        finish()
+    }
+
+    /** `(Ljava/lang/String;)I` — 1 if the URL was handed to the system. */
+    fun openURL(url: String?): Int {
+        if (url.isNullOrEmpty()) return 0
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            1
+        } catch (e: Exception) {
+            com.nkhook.android.NKLog.w("NKHook5", "openURL failed: ${e.message}")
+            0
+        }
+    }
+
+    /** `(Ljava/lang/String;)V` */
+    fun copyToClipboard(text: String?) {
+        if (text.isNullOrEmpty()) return
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("NKHook5", text))
+        } catch (e: Exception) {
+            com.nkhook.android.NKLog.w("NKHook5", "copyToClipboard failed", e)
+        }
+    }
+
+    /** `()I` — 1 when the clipboard holds text. */
+    fun hasClipboardTextEntry(): Int {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            if (cm.hasPrimaryClip() && cm.primaryClip != null &&
+                cm.primaryClip!!.itemCount > 0
+            ) 1 else 0
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    /** `()Ljava/lang/String;` */
+    fun pasteFromClipboard(): String {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val item = cm.primaryClip?.getItemAt(0)
+            item?.coerceToText(this)?.toString() ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    /** `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V` */
+    fun startSendIntent(action: String?, type: String?, data: String?) {
+        com.nkhook.android.NKLog.i(
+            "NKHook5", "up-call startSendIntent($action, $type, $data)"
+        )
+    }
+
+    /** `()J` — monotonic milliseconds. */
+    fun getDeviceBootTime(): Long = SystemClock.elapsedRealtime()
+
+    /** `(Ljava/lang/String;Ljava/lang/String;)V` */
+    fun showMessageBox(title: String?, message: String?) {
+        com.nkhook.android.NKLog.i("NKHook5", "message box [$title]: $message")
+    }
+
+    /** `()Ljava/lang/String;` */
+    fun getUniqueID(): String = getUniqueDeviceID()
+
+    /** `()Ljava/lang/String;` */
+    fun getUniqueDeviceID(): String {
+        return try {
+            Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                ?: "nkhook5"
+        } catch (e: Exception) {
+            "nkhook5"
+        }
+    }
+
+    /** `()Ljava/lang/String;` */
+    fun getDeviceID(): String = getUniqueDeviceID()
+
+    /** `()Ljava/lang/String;` */
+    fun getLanguageCode(): String = deviceLanguage()
+
+    /** `()Ljava/lang/String;` */
+    fun getDeviceLanguage(): String = deviceLanguage()
+
+    /** `()Ljava/lang/String;` */
+    fun getLanguage(): String = deviceLanguage()
+
+    private fun deviceLanguage(): String =
+        java.util.Locale.getDefault().language ?: "en"
+
+    /** `(Z)V` */
+    fun setScreenCanTimeout(can: Boolean) {
+        if (can) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /** `()Ljava/lang/String;` */
+    fun getInternalStoragePath(): String = internalPath()
+
+    /** `()Ljava/lang/String;` */
+    fun getExternalStoragePath(): String = externalFilesPath()
+
+    /** `()Ljava/lang/String;` */
+    fun getCacheStoragePath(): String = cacheDir.absolutePath
+
+    // -- the engine's numeric method table (ANDROID_PORT.md §7.8) -----------
+    // Return types are the engine's own (METHOD_TYPE_*); the v7a binary never
+    // resolves most of these, so they are insurance for the arm64 build.
+
+    fun getActivity(): MainActivity = this
+
+    fun getAdID(): String = ""
+
+    fun getCountryCode(): String = java.util.Locale.getDefault().country ?: "US"
+
+    fun getCountry(): String = getCountryCode()
+
+    fun getExecutablePath(): String =
+        applicationInfo?.sourceDir ?: filesDir.absolutePath
+
+    fun getExternalFilesPath(): String = externalFilesPath()
+
+    fun getHttpProxyConfig(): String = ""
+
+    fun getHttpProxyHostName(): String = ""
+
+    fun getHttpProxyPort(): Int = 0
+
+    /** `(Ljava/lang/String;)Ljava/lang/Object;` — a music handle. */
+    fun loadMusic(path: String?): Any = CustomMediaPlayer()
+
+    fun getMemoryUsage(): Int {
+        val rt = Runtime.getRuntime()
+        return ((rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)).toInt()
+    }
+
+    fun getNativeAudioFramesPerBuffer(): Int = 1024
+
+    fun getNativeAudioSampleRate(): Int = 44100
+
+    fun getNetworkType(): Int = 0
+
+    /** `(Ljava/lang/String;Ljava/lang/String;I)I` */
+    fun getValueFromKey(key: String?, fallback: String?, type: Int): Int {
+        val def = fallback?.toIntOrNull() ?: 0
+        return if (key.isNullOrEmpty()) def else prefs().getInt(key, def)
+    }
+
+    fun getVersionNumber(): Int =
+        com.nkhook.android.Constants.SUPPORTED_VERSION_CODE.toInt()
+
+    fun getVersionName(): String = com.nkhook.android.Constants.SUPPORTED_VERSION_NAME
+
+    /** `()I` — the engine's table types this as int. */
+    fun isOnline(): Int = if (isNetworkAvailable()) 1 else 0
+
+    fun getTotalSystemMemoryInBytes(): Long {
+        return try {
+            val mi = ActivityManager.MemoryInfo()
+            (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+            mi.totalMem
+        } catch (e: Exception) {
+            2L * 1024 * 1024 * 1024
+        }
+    }
+
+    fun getScreenSizeInches(): Double {
+        return try {
+            val dm = resources.displayMetrics
+            val w = dm.widthPixels / dm.xdpi.toDouble()
+            val h = dm.heightPixels / dm.ydpi.toDouble()
+            Math.sqrt(w * w + h * h)
+        } catch (e: Exception) {
+            5.0
+        }
+    }
+
+    fun getStoragePermissionGranted(): Boolean = true
+
+    fun showStorageRequestExplanation(): Boolean = false
+
+    fun GetIsSessionOpen(): Boolean = false
+
+    fun SetKeyboardInputType(type: Int) { /* no soft keyboard in the rehost */ }
+
+    fun SetKeyboardMaxCharacters(max: Int) { /* no-op */ }
+
+    /** `(Z)V` */
+    fun ShowKeyboard(show: Boolean) { /* no-op */ }
+
+    fun addWindowFlags(flags: Int) {
+        window.addFlags(flags)
+    }
+
+    fun clearWindowFlags(flags: Int) {
+        window.clearFlags(flags)
+    }
+
+    fun performPermissionRequest(request: Int) { /* no-op */ }
+
+    fun requestStoragePermission(request: Int) { /* no-op */ }
+
+    fun runOnGameThread(runnable: Runnable) {
+        runOnUiThread(runnable)
+    }
+
+    fun setAllowNativeKeyDown(allow: Boolean) { /* no-op */ }
+
+    fun setInputDisabled(disabled: Boolean) { /* no-op */ }
+
+    fun setNativeViewVisible(visible: Boolean) { /* no-op */ }
+
+    fun showRatingPrompt() { /* no-op */ }
+
+    /**
+     * `(Landroid/content/Intent;I)V` — same signature as the framework method,
+     * so this is an override; the engine resolves it by name on the activity
+     * class and the lookup must still succeed.
+     */
+    override fun startActivityForResult(intent: Intent?, requestCode: Int) {
+        try {
+            super.startActivityForResult(intent, requestCode)
+        } catch (e: Exception) {
+            com.nkhook.android.NKLog.w("NKHook5", "startActivityForResult failed", e)
+        }
+    }
+
+    /** `(Ljava/lang/String;Ljava/lang/String;I)V` */
+    fun storeKeyValuePair(key: String?, value: String?, type: Int) {
+        if (key == null) return
+        prefs().edit().putString(key, value).apply()
+    }
+
+    fun unloadMusic(player: Any?) { /* no-op */ }
+
+    fun playMusic(player: Any?) { /* no-op */ }
+
+    fun playMusicNoLoop(player: Any?) { /* no-op */ }
+
+    fun pauseMusic(player: Any?) { /* no-op */ }
+
+    fun setVolume(player: Any?, volume: Float) { /* no-op */ }
+
+    /** `()V` — the engine's table lists `check` as void. */
+    fun check() { /* licensed: the user owns the game */ }
+
+    /** `(Ljava/lang/String;)V` — payload/OrderId check, also void. */
+    fun check(payload: String?) { /* licensed */ }
+
+    fun mkdirs(): Boolean = filesDir.mkdirs()
+
+    fun mkdirs(path: String?): Boolean {
+        if (path.isNullOrEmpty()) return false
+        return java.io.File(path).mkdirs()
+    }
+
+    // -- name variants seen in the wild (other Ninja Kiwi shells) -----------
+
+    fun getStorageDirectory(): String = internalPath()
+
+    fun getSaveDirectory(): String = internalPath()
+
+    fun getDataDirectory(): String = internalPath()
+
+    fun isNetworkAvailable(): Boolean = com.nkhook.android.NetProbe.isOnline(this)
+
+    fun hasNetworkConnection(): Boolean = isNetworkAvailable()
 
     fun getDeviceModel(): String = Build.MODEL ?: "Android"
 
-    fun getCountryCode(): String = "US"
+    fun getModel(): String = getDeviceModel()
 
-    fun getUniqueDeviceID(): String = "nkhook5-android"
+    fun getAndroidID(): String = getUniqueDeviceID()
 
-    fun getDeviceID(): String = getUniqueDeviceID()
+    fun getInstallID(): String = getUniqueDeviceID()
 
-    fun getStorageDirectory(): String = filesDir.absolutePath
+    fun getBootTime(): Long = getDeviceBootTime()
 
-    fun getExternalFilesDir(): String = getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
-
-    fun getSaveDirectory(): String = filesDir.absolutePath
-
-    fun getCacheStoragePath(): String = cacheDir.absolutePath
-
-    fun isNetworkAvailable(): Boolean = false
-
-    fun hasNetworkConnection(): Boolean = false
-
-    fun hasClipboardTextEntry(): Int = 0
-
-    fun openURL(url: String?): Int = 0
-
-    fun copyToClipboard(text: String?) { /* no-op */ }
-
-    fun setScreenCanTimeout(can: Boolean) { /* no-op */ }
-
-    fun showMessageBox(title: String?, message: String?) { /* no-op */ }
-
-    fun startSendIntent(data: Intent?) { /* no-op */ }
+    fun getElapsedRealtime(): Long = SystemClock.elapsedRealtime()
 
     fun showKeyboard(prompt: String?): Boolean = true
 
     fun showSoftKeyboard(prompt: String?): Boolean = true
 
-    fun ShowKeyboard(show: Boolean) { /* no-op */ }
-
-    fun SetKeyboardInputType(type: Int) { /* no-op */ }
-
-    fun SetKeyboardMaxCharacters(max: Int) { /* no-op */ }
+    private fun prefs() = getSharedPreferences("nkhook5_store", Context.MODE_PRIVATE)
 }

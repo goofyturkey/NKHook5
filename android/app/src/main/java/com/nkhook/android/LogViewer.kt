@@ -1,10 +1,12 @@
 package com.nkhook.android
 
+import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -27,6 +29,12 @@ object LogViewer {
 
     /** The copy the viewer shows: the tail, which is where a crash lands. */
     private const val MAX_CHARS = 40_000
+
+    private const val REQ_WRITE_STORAGE = 4701
+
+    /** Set while a save is waiting for the storage permission to be answered. */
+    @Volatile
+    private var pendingSave: File? = null
 
     fun show(context: Context, file: File, title: String = "NKHook5 log") {
         val text = try {
@@ -71,13 +79,71 @@ object LogViewer {
     }
 
     /**
+     * Save from an activity: on API <= 28 this asks for
+     * `WRITE_EXTERNAL_STORAGE` first and finishes the save when it is granted.
+     *
+     * The permission is a runtime one on API 23+, so a manifest entry alone is
+     * not enough — without the request the write fails with EACCES and the user
+     * just sees "Could not save", which is exactly the bug this fixes.
+     */
+    fun saveToDownloads(activity: Activity, file: File) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            activity.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingSave = file
+            activity.requestPermissions(
+                arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                REQ_WRITE_STORAGE
+            )
+            Toast.makeText(
+                activity, "Allow storage access to save to Downloads", Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        report(activity, write(activity, file), "log")
+    }
+
+    /** Called from the host activity's `onRequestPermissionsResult`. */
+    fun handlePermissionResult(
+        activity: Activity,
+        requestCode: Int,
+        grantResults: IntArray
+    ): Boolean {
+        if (requestCode != REQ_WRITE_STORAGE) return false
+        val file = pendingSave
+        pendingSave = null
+        if (file == null) return true
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            Toast.makeText(
+                activity, "Storage permission denied — not saved", Toast.LENGTH_LONG
+            ).show()
+            return true
+        }
+        report(activity, write(activity, file), "log")
+        return true
+    }
+
+    private fun report(context: Context, ok: Boolean, what: String) {
+        Toast.makeText(
+            context,
+            if (ok) "Saved to Downloads" else "Could not save the $what",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    /**
      * Write the log into the shared Downloads collection so it can be pulled
      * off the device with any file manager or over MTP. On API 29+ this goes
-     * through MediaStore and needs no permission; before that it needs
-     * WRITE_EXTERNAL_STORAGE, which this app does not request, so it reports
-     * failure instead of silently doing nothing.
+     * through MediaStore and needs no permission; before that it writes
+     * straight into the public Downloads directory, which needs
+     * WRITE_EXTERNAL_STORAGE (requested by [saveToDownloads]).
      */
-    fun saveToDownloads(context: Context, file: File): Boolean {
+    fun saveToDownloads(context: Context, file: File): Boolean = write(context, file)
+
+    private fun write(context: Context, file: File): Boolean {
         val text = try {
             file.readText()
         } catch (e: Exception) {

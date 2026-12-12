@@ -577,10 +577,91 @@ declares all of them):
 `_native_cancelTransactionCallback`, `_native_completeRestoreCallback`).
 
 A third table of 11 `nativeOnRewardedVideoAd*` / `nativeOnInterstitialAd*`
-methods belongs to the ads backend class (the candidate class-name strings in
-`.rodata` are `com/ninjakiwi/IronSourceInterface`, `com/ninjakiwi/GoogleStore`,
-`com/ninjakiwi/AmazonStore`, `com/ninjakiwi/NoStore`); its owner is not yet
-pinned, and `Stubs.kt` currently satisfies those up-calls with plain no-ops.
+methods is registered by `C_IronSourceNative::Init` (`IronSource.cpp`), so its
+owner is `com/ninjakiwi/IronSourceInterface`; `Stubs.kt` declares all eleven.
+
+A fourth table of 4 — `nativeKeyDown (II)V`, `nativeBackSpace ()V`,
+`nativeInputTextChanged (Ljava/lang/String;)V`, `nativeKeyboardHidden ()V` — is
+registered by `CDroidKeyboard::CDroidKeyboard()` (`DroidKeyboard.cpp`) on the
+activity class. The Switch port documents the contract: the Java side reports
+the field's *whole* text, then "hidden".
+
+#### Up-calls (GetMethodID)
+
+RegisterNatives is only half the surface. The engine also builds a `CJavaClass`
+from the activity and resolves individual methods by name **and** JNI
+signature. `0x501868` is the GetMethodID wrapper (`ldr.w r4,[r1,#0x84]; blx r4`
+after a `GetObjectClass` of the cached activity); `0x527aec` and `0x527550` are
+generic "build the name/sig on the stack, resolve, call" trampolines. A miss
+throws `NoSuchMethodError`; the engine's next JNI call then trips CheckJNI and
+aborts. This is what killed the first armv7 bring-up: `nativeSurfaceCreated`
+resolved `getInternalStoragePath`, the method did not exist, and the following
+`GetMethodID` was a fatal "called with pending exception".
+
+Every name/signature pair below was recovered by disassembling the GetMethodID
+site and resolving its PC-relative literal pair
+(`ldr rX,[pc,#imm]` + `add rX,pc`, pool = `((ldr+4)&~3)+imm`, target =
+`pool_word + add_addr + 4`). Sites verified this way:
+
+| method | signature | site |
+|---|---|---|
+| `getBundleName` | `()Ljava/lang/String;` | `0x4d6930` |
+| `quitApplication` | `()V` | `0x4dd7e8` |
+| `openURL` | `(Ljava/lang/String;)I` | `0x4fdbb4` |
+| `copyToClipboard` | `(Ljava/lang/String;)V` | `0x4fdc48` |
+| `hasClipboardTextEntry` | `()I` | `0x4fdcb2` |
+| `pasteFromClipboard` | `()Ljava/lang/String;` | `0x4fdd04` |
+| `startSendIntent` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V` | `0x4fddd2` |
+| `getDeviceBootTime` | `()J` | `0x4fdf88` |
+| `showMessageBox` | `(Ljava/lang/String;Ljava/lang/String;)V` | `0x4fe116` |
+| `getUniqueID` | `()Ljava/lang/String;` | `0x4fe1e4` |
+| `getLanguageCode` | `()Ljava/lang/String;` | `0x4fe32e` |
+| `setScreenCanTimeout` | `(Z)V` | `0x4fe418` |
+| `getInternalStoragePath` | `()Ljava/lang/String;` | `0x500046` |
+| `getExternalStoragePath` | `()Ljava/lang/String;` | `0x500058` |
+| `getCacheStoragePath` | `()Ljava/lang/String;` | `0x500068` |
+| `getValueFromKey` | `(Ljava/lang/String;Ljava/lang/String;I)I` | `0x50d430` |
+| `storeKeyValuePair` | `(Ljava/lang/String;Ljava/lang/String;I)V` | `0x50d550` |
+| `showRewardedVideo` | `(Ljava/lang/String;)V` | `0x5241b8` |
+| `isRewardedVideoAvailable` | `(Ljava/lang/String;)Z` | `0x5242d8` |
+| `initAdQuality` | `(Ljava/lang/String;Ljava/lang/String;Z)V` | `0x524896` |
+| `ScheduleNotifications` | `(JLjava/lang/String;Ljava/lang/String;I)V` | `0x572d90` |
+| `CancelNotifications` | `()V` | `0x572da2` |
+| `Init` (Notifications) | `()V` | `0x572db8` |
+| `setGroupSummaryText` | `(ILjava/lang/String;)V` | `0x572dd4` |
+| `GetFirebaseToken` | `()Ljava/lang/String;` | `0x572df4` |
+| `RegisterForPushNotifications` | `()V` | `0x572de4` |
+| `onActivityResult` | `(IILandroid/content/Intent;)V` | `0x576e5e` |
+| `SubmitAchievement` | `(Ljava/lang/String;F)V` | `0x57740c` |
+| `getAppSetId` | `()Ljava/lang/String;` | `0x5d0ae2` |
+| `requestProductInfo` | `([Ljava/lang/String;[Ljava/lang/String;)I` | `0x50e6a2` |
+| `requestPurchase` | `(Ljava/lang/String;Ljava/lang/String;ZZ)I` | `0x50e6b6` |
+| `requestRestorePurchases` / `requestSubscriptions` / `refreshPurchases` | `()I` | `0x50e6ce`…`0x50e6ea` |
+| `terminate` | `()V` | `0x50e714` |
+| `consumeOrders` / `acknowledgeOrders` | `([Ljava/lang/String;)I` | `0x50e738`, `0x50e7f6` |
+| `verifyPayload` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I` | `0x50e80a` |
+| `missingGoogleOrderId` | `(Ljava/lang/String;Ljava/lang/String;I)V` | — |
+| `check` (LicenseChecker) | `(Ljava/lang/String;)V` | `0x51bbd0` |
+
+Return types for the rest of the engine's numeric method table (`getActivity`,
+`getAdID`, `getExecutablePath`, `getMemoryUsage`, `getNetworkType`,
+`getVersionNumber`, `getTotalSystemMemoryInBytes`, `getScreenSizeInches`,
+`mkdirs`, `loadMusic`, `playMusic`, …) are taken from the table itself:
+1xx object, 2xx int, 3xx long, 4xx double, 5xx boolean, 6xx void. They are
+declared in `MainActivity.kt` even though the v7a binary never resolves them,
+because the same source compiles for arm64.
+
+Fields the engine looks up with GetFieldID (`vtable+0x178`):
+
+| class | field | type |
+|---|---|---|
+| `MainActivity` | `WINDOW_SERVICE` | `Ljava/lang/String;` (`"window"`) |
+| `MainActivity` | `SDK_INT` | `I` |
+| `Store$Product` | `ID`, `Name`, `Description`, `Price`, `CurrencyCode` | `Ljava/lang/String;` |
+| `Store$Order` | `sProductID`, `sPayload`, `sSig`, `sToken` | `Ljava/lang/String;` |
+| `Store$Order` | `nPurchaseState` | `I` |
+| `Store$Order` | `bIsAcknowledged` | `Z` |
+| `PlayServicesInterface$PlayerDetails` | `playerID`, `displayName` | `Ljava/lang/String;` |
 
 `nativeLoad` is worth calling out: its second parameter is declared `Object`,
 but libnative passes it straight to `AAssetManager_fromJava`, which reads
@@ -589,7 +670,8 @@ the **game's** `AssetManager` (`GameLoader.gameAssetManager()`, reflected from
 the installed package), not `activity.getAssets()` and not the activity itself
 — `GetIntField` on an `Activity` with an `AssetManager` field ID is a fatal
 CheckJNI field access, which is an ART `LOG(FATAL)` and a SIGABRT. This was the
-armv7 startup crash.
+first armv7 startup crash (fixed in `3188ae9`/`6318185`). The second, and
+current, one is the missing up-call surface described above.
 
 The class-name strings present in the binary are exactly: `MainActivity`,
 `Store`, `Store$Order`, `Store$Product`, `GoogleStore`, `AmazonStore`,

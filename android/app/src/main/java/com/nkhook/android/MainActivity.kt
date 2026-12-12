@@ -123,28 +123,20 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Save log to Downloads"
             setOnClickListener {
-                val ok = LogViewer.saveToDownloads(
+                // Activity overload: on API <= 28 it requests the storage
+                // permission first and finishes the save when it is granted.
+                LogViewer.saveToDownloads(
                     this@MainActivity, GameLoader.logFile(this@MainActivity)
                 )
-                Toast.makeText(
-                    this@MainActivity,
-                    if (ok) "Saved to Downloads" else "Could not save the log",
-                    Toast.LENGTH_LONG
-                ).show()
             }
         })
 
         root.addView(Button(this).apply {
             text = "Save Java trace to Downloads"
             setOnClickListener {
-                val ok = LogViewer.saveToDownloads(
+                LogViewer.saveToDownloads(
                     this@MainActivity, JavaTrace.file(this@MainActivity)
                 )
-                Toast.makeText(
-                    this@MainActivity,
-                    if (ok) "Trace saved to Downloads" else "Could not save the trace",
-                    Toast.LENGTH_LONG
-                ).show()
             }
         })
 
@@ -227,6 +219,19 @@ class MainActivity : Activity() {
                 setPadding(0, dp(8), 0, dp(8))
             })
         }
+    }
+
+    /**
+     * Only the storage-permission answer is ours; everything else goes to the
+     * framework. The save that was waiting is completed by [LogViewer].
+     */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (LogViewer.handlePermissionResult(this, requestCode, grantResults)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     private fun launch() {
