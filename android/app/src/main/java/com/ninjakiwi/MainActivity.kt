@@ -20,6 +20,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
 import android.graphics.PixelFormat
+import android.view.Choreographer
 
 /**
  * The rehosted Bloons TD 5 activity.
@@ -57,6 +58,8 @@ class MainActivity : Activity() {
 
     private var surfaceView: SurfaceView? = null
     private var surfaceReady = false
+    @Volatile private var stopFrameLoop = false
+    @Volatile private var frameLoopActive = false
 
     companion object {
         /**
@@ -66,6 +69,7 @@ class MainActivity : Activity() {
          */
         const val WINDOW_SERVICE: String = "window"
         const val SDK_INT: Int = 19
+        private const val TAG = "NKHook5"
     }
 
     // ---- native callbacks (RegisterNatives, 24 entries) -------------------
@@ -166,7 +170,9 @@ class MainActivity : Activity() {
                 if (!surfaceReady) {
                     surfaceReady = true
                     nativeSurfaceCreated(holder.surface, w, h)
+                    nativeResize(w, h)
                     nativeResume()
+                    startFrameLoop()
                 } else {
                     nativeResize(w, h)
                 }
@@ -210,17 +216,49 @@ class MainActivity : Activity() {
         return true
     }
 
-    override fun onResume() {
-        super.onResume()
-        nativeResume()
-    }
-
     override fun onPause() {
         super.onPause()
+        stopFrameLoop = true
         nativePause()
     }
 
+    /**
+     * nativeTick() is the engine's per-frame entry point: it updates, renders
+     * and presents in one call. The original activity scheduled it on
+     * Choreographer; with no caller the engine never leaves its init path and
+     * the window stays black.
+     */
+    private fun startFrameLoop() {
+        if (frameLoopActive) return
+        frameLoopActive = true
+        stopFrameLoop = false
+        Choreographer.getInstance().postFrameCallback(object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!surfaceReady || stopFrameLoop) {
+                    frameLoopActive = false
+                    return
+                }
+                try {
+                    nativeTick()
+                } catch (t: Throwable) {
+                    Log.e(TAG, "nativeTick failed", t)
+                    stopFrameLoop = true
+                    frameLoopActive = false
+                    return
+                }
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startFrameLoop()
+        nativeResume()
+    }
+
     override fun onDestroy() {
+        stopFrameLoop = true
         nativeUnload()
         super.onDestroy()
     }
