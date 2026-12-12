@@ -17,7 +17,7 @@ Project::Project()
 
 Project::Project(fs::path path)
 {
-	if (this->Open(path)) {
+	if (fs::is_regular_file(path / "modinfo.json") && this->Open(path)) {
 		return;
 	}
 
@@ -45,7 +45,8 @@ Project::Project(fs::path path)
 		info.SetIncompatibilities({});
 		nlohmann::json serialized = info.Serialize();
 		std::string jsonDump = serialized.dump(4);
-		File infoFile(this->modInfoPath);
+		File infoFile;
+		infoFile.OpenWrite(this->modInfoPath);
 		infoFile.WriteStr(jsonDump);
 		Print(LogLevel::INFO, "Saved mod info at '%s'", this->modInfoPath.string().c_str());
 	}

@@ -27,3 +27,9 @@ mdkconf.json
 cmake-build-debug/
 cmake-build-release/
 .venv/
+.gradle/
+.cxx/
+.externalNativeBuild/
+local.properties
+*.apk
+*.aab

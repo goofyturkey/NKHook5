@@ -14,6 +14,12 @@ using namespace Common::Logging;
 
 namespace {
     std::recursive_mutex outputMutex;
+    Logger::Sink outputSink;
+}
+
+void Logger::SetSink(Sink sink) {
+    std::lock_guard<std::recursive_mutex> guard(outputMutex);
+    outputSink = std::move(sink);
 }
 
 size_t* Logger::GetCursor()
@@ -79,6 +85,11 @@ size_t Logger::VPrint(LogLevel level, const char* fmt, va_list lst)
     std::vsnprintf(buffer.data(), buffer.size(), fmt, formatting);
     va_end(formatting);
 
+    if (outputSink) {
+        outputSink(level, std::string(buffer.data(), static_cast<size_t>(length)));
+        return buffer.size();
+    }
+
     bool errorStream = level == LogLevel::ERR || level == LogLevel::WARNING;
 #ifdef _DEBUG
     errorStream = errorStream || level == LogLevel::DEBUG;
@@ -100,6 +111,22 @@ size_t Logger::VPrint(LogLevel level, const char* fmt, va_list lst)
 void Logger::Progress(size_t index, size_t max, const char* fmt, ...)
 {
     std::lock_guard<std::recursive_mutex> guard(outputMutex);
+    if (outputSink) {
+        va_list args, sizing;
+        va_start(args, fmt);
+        va_copy(sizing, args);
+        int length = std::vsnprintf(nullptr, 0, fmt, sizing);
+        va_end(sizing);
+        if (length >= 0) {
+            std::vector<char> text(static_cast<size_t>(length) + 1);
+            std::vsnprintf(text.data(), text.size(), fmt, args);
+            outputSink(LogLevel::INFO, std::string(text.data()) + "( " +
+                std::to_string(index) + " / " + std::to_string(max) + " )");
+        }
+        va_end(args);
+        return;
+    }
+
 #ifdef _WIN32
     size_t* pos = Logger::GetCursor();
     Logger::SetCursor(0, pos[1] == 0 ? 0 : pos[1] - 1);

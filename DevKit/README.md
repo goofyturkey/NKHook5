@@ -48,6 +48,12 @@ devkit.exe --update <mod-name>
 ```
 This will take the dump that was last made and update the mod to have that for the Vanilla resources instead.
 
+## Android GUI app
+
+For an installable APK with project management, JSON editing, packaging and
+file-picker import/export, see the [Android GUI app guide](../android/README.md).
+The instructions below describe the separate **command-line executable**.
+
 ## Android ARM64 and ARM32
 
 The DevKit can be built as a **native Android command-line executable** for:
@@ -57,7 +63,7 @@ The DevKit can be built as a **native Android command-line executable** for:
 | ARM64 (AArch64) | `arm64-v8a` | 21 (Android 5.0) |
 | ARM32 (ARMv7) | `armeabi-v7a` | 21 (Android 5.0) |
 
-This is not an APK or a port of the NKHook5 game loader. The Windows-only
+This command-line build is not an APK or a port of the NKHook5 game loader. The Windows-only
 `NKHook5.dll` and `wininet.dll` are not built for Android. Creating/updating
 projects, JSON merge testing, sprite splitting, and packaging are available;
 launching the game or injecting hooks is not. An `.nkh` package still requires
@@ -165,6 +171,6 @@ To run the portable tests on a Linux host:
 ```sh
 cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DNKHOOK_BUILD_RUNTIME=OFF -DNKHOOK_BUILD_TESTS=ON
-cmake --build build/host --target DevKit DevKitPortabilityTests
+cmake --build build/host --target DevKit DevKitPortabilityTests DevKitGuiTests
 ctest --test-dir build/host --output-on-failure
 ```

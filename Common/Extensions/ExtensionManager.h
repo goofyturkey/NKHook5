@@ -5,7 +5,7 @@
 
 namespace Common::Extensions::ExtensionManager {
 
-	static inline std::vector<Extension**> storages;
+	inline std::vector<Extension**> storages;
 
 	template<typename extension_t>
 	extension_t** GetStorage()
@@ -20,8 +20,13 @@ namespace Common::Extensions::ExtensionManager {
 	void AddExtension()
 	{
 		auto** storage = GetStorage<extension_t>();
-		storages.push_back(reinterpret_cast<Extension**>(storage));
-		*storage = new extension_t();
+        // AddAll is also called for each GUI build. Replace project-specific
+        // state without accumulating duplicate registry entries or old data.
+        if (*storage == nullptr)
+            storages.push_back(reinterpret_cast<Extension**>(storage));
+        else
+            delete *storage;
+        *storage = new extension_t();
 	}
 
 	//Functions to get extensions

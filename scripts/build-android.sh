@@ -25,6 +25,6 @@ for abi in "${abis[@]}"; do
         -DNKHOOK_BUILD_RUNTIME=OFF \
         -DNKHOOK_BUILD_DEVKIT=ON \
         -DNKHOOK_BUILD_TESTS=ON
-    cmake --build "$output" --target DevKit DevKitPortabilityTests --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+    cmake --build "$output" --target DevKit DevKitPortabilityTests DevKitGuiTests --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
     echo "Built: $output/DevKit/DevKit"
 done

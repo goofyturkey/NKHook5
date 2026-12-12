@@ -10,6 +10,7 @@ namespace DevKit {
 	namespace FeatureMgr {
 		using namespace Features;
 
+		void RegisterDefaults();
 		Feature* RegisterFeature(Feature*);
 		std::map<Feature*, CLI::Option*>& AllFeatures();
 		Feature* FindByName(std::string featureName);

@@ -28,3 +28,30 @@ Feature* FeatureMgr::FindByName(std::string featureName)
 	}
 	return nullptr;
 }
+
+
+#include "Features/CreateMod.h"
+#include "Features/Package.h"
+#include "Features/RunMerge.h"
+#include "Features/Setup.h"
+#include "Features/SplitSprite.h"
+#include "Features/UpdateMod.h"
+#ifdef _DEBUG
+#include "Features/Test.h"
+#endif
+#include <mutex>
+
+void FeatureMgr::RegisterDefaults() {
+    static std::once_flag registered;
+    std::call_once(registered, [] {
+        RegisterFeature(new Setup());
+        RegisterFeature(new CreateMod());
+        RegisterFeature(new UpdateMod());
+        RegisterFeature(new RunMerge());
+        RegisterFeature(new Package());
+        RegisterFeature(new SplitSprite());
+#ifdef _DEBUG
+        RegisterFeature(new Test());
+#endif
+    });
+}

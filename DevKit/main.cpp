@@ -32,16 +32,7 @@ int main(int argc, const char* argv[]) {
 #ifdef _DEBUG
 	std::cin.get();
 #endif
-	FeatureMgr::RegisterFeature(new Setup());
-	FeatureMgr::RegisterFeature(new CreateMod());
-	FeatureMgr::RegisterFeature(new UpdateMod());
-	//FeatureMgr::RegisterFeature(new RunMod());
-	FeatureMgr::RegisterFeature(new RunMerge());
-	FeatureMgr::RegisterFeature(new Package());
-	FeatureMgr::RegisterFeature(new SplitSprite());
-#ifdef _DEBUG
-	FeatureMgr::RegisterFeature(new Test());
-#endif
+	FeatureMgr::RegisterDefaults();
 
 	CLI::App app("NKHook5 DevKit for v" STRING(NKHOOK_BUILD_TAG) " (" STRING(NKHOOK_BUILD_VERSION) ")");
 	for (const auto& [feature, option] : FeatureMgr::AllFeatures()) {

@@ -8,6 +8,7 @@
 #include <Logging/Logger.h>
 
 #include <filesystem>
+#include <algorithm>
 
 using namespace Common;
 using namespace Common::Files;
@@ -75,9 +76,24 @@ void UpdateMod::Run(std::vector<std::string> args) {
 		for (const auto& entryName : jetFile.GetEntries()) {
 			index++;
 			Logger::Progress(index, jetFileCount, "Extracting jet... ");
-			std::vector<uint8_t> strBytes = jetFile.ReadEntry(entryName);
-			std::string jsonStr = std::string(reinterpret_cast<char*>(strBytes.data()), strBytes.size());
-			fs::path extractLoc = modVanillaPath / entryName.substr(sizeof("Assets"));
+            // Imported game archives are untrusted. Only extract descendants
+            // of Assets, never absolute paths, drive paths or traversal paths.
+            std::string normalized = entryName;
+            std::replace(normalized.begin(), normalized.end(), '\\', '/');
+            if (normalized.rfind("Assets/", 0) != 0)
+                continue;
+            fs::path relative(normalized.substr(7));
+            bool unsafe = relative.empty() || relative.is_absolute() || normalized.find(':') != std::string::npos;
+            for (const auto& part : relative)
+                unsafe = unsafe || part == ".." || part == ".";
+            auto extractLoc = fs::weakly_canonical(modVanillaPath / relative);
+            auto inside = extractLoc.lexically_relative(fs::weakly_canonical(modVanillaPath));
+            if (unsafe || inside.empty() || *inside.begin() == "..") {
+                Print(LogLevel::ERR, "Unsafe archive entry rejected: %s", entryName.c_str());
+                continue;
+            }
+            std::vector<uint8_t> strBytes = jetFile.ReadEntry(entryName);
+            std::string jsonStr(strBytes.begin(), strBytes.end());
 			//Its a directory, ignore
 			if (!extractLoc.has_extension()) {
 				continue;

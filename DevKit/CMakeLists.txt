@@ -6,12 +6,16 @@ if(MSVC)
     )
 endif()
 
-add_executable(DevKit)
+if(NKHOOK_ANDROID_APP)
+    add_library(DevKit SHARED AndroidBridge.cpp)
+else()
+    add_executable(DevKit main.cpp)
+endif()
 
 target_sources(DevKit PRIVATE
-	"main.cpp"
     "Settings.cpp"
     "FeatureMgr.cpp"
+    "GuiOperations.cpp"
 )
 
 add_subdirectory(Features)
@@ -21,4 +25,6 @@ add_subdirectory(Util)
 
 target_link_libraries(DevKit PRIVATE Common binpack)
 
-install(TARGETS DevKit RUNTIME DESTINATION bin)
+if(NOT NKHOOK_ANDROID_APP)
+    install(TARGETS DevKit RUNTIME DESTINATION bin)
+endif()

@@ -3,6 +3,11 @@ A mod loader for Bloons TD 5 that greatly extends modding capabilities
 
 ## Android DevKit
 
+An installable **Android GUI app** is available in [`android/`](android/README.md),
+with project management, JSON editing, packaging, logs, and file-picker
+import/export. The GitHub Actions workflow builds ARM64, ARMv7, and universal
+APKs. See the [app build and usage guide](android/README.md).
+
 The standalone DevKit supports Android ARM64 (`arm64-v8a`) and ARM32
 (`armeabi-v7a`) builds. See the [Android build and usage guide](DevKit/README.md#android-arm64-and-arm32).
 The game hook and bootstrapper remain Windows-only.

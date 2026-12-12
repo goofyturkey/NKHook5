@@ -27,22 +27,34 @@ ZipBase::ZipBase(fs::path path, std::string password) : IFile(path, 0)
 
 ZipBase::~ZipBase()
 {
-	this->Close();
+    try {
+        this->Close();
+    } catch (const std::exception& error) {
+        Print(LogLevel::ERR, "Failed to close archive: %s", error.what());
+    }
 }
 
 bool ZipBase::Open(std::filesystem::path path)
 {
-	this->closed = false;
-	IFile::Open(path);
-	this->archive = ZipFile::Open(path.string());
-	this->compressionLevel = 0;
-	return this->archive != nullptr;
+    if (!this->closed)
+        this->Close();
+    // Opening can throw. Keep the object closed until an archive exists, so a
+    // failed import cannot dereference null while unwinding its destructor.
+    auto opened = ZipFile::Open(path.string());
+    IFile::Open(path);
+    this->archive = std::move(opened);
+    this->closed = this->archive == nullptr;
+    this->compressionLevel = 0;
+    return !this->closed;
 }
 
 void ZipBase::Close() {
-	if(!this->closed)
-		ZipFile::SaveAndClose(this->archive, this->GetPath().string());
-	this->closed = true;
+    if (this->closed)
+        return;
+    this->closed = true;
+    if (this->archive)
+        ZipFile::SaveAndClose(this->archive, this->GetPath().string());
+    this->archive.reset();
 }
 
 size_t ZipBase::GetSize() const

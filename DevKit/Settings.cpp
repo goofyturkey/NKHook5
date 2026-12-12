@@ -18,6 +18,8 @@ nlohmann::json& Settings::ReadSettings() {
 	if (!settings.is_null()) {
 		return settings;
 	}
+	if (!fs::is_regular_file("mdkconf.json"))
+		return settings;
 	try {
 		File confFile = File(fs::path("mdkconf.json"));
 		std::string confData = confFile.ReadStr();
@@ -34,7 +36,8 @@ nlohmann::json& Settings::ReadSettings() {
 
 void Settings::SaveSettings() {
 	try {
-		File confFile = File(fs::path("mdkconf.json"));
+		File confFile;
+		confFile.OpenWrite("mdkconf.json");
 		confFile.WriteStr(settings.dump(4));
 		Print(LogLevel::INFO, "Settings saved!");
 	}
