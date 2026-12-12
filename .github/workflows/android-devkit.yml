@@ -111,7 +111,22 @@ jobs:
         run: scripts/test-android-files.sh
       - name: Build and lint the GUI app
         working-directory: android
-        run: ./gradlew --no-daemon :app:assembleDebug :app:lintDebug
+        run: |
+          set +e
+          ./gradlew --no-daemon :app:assembleDebug :app:lintDebug 2>&1 | tee apk-build.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          # Keep actionable diagnostics visible in GitHub's Checks annotations,
+          # not only in downloadable runner logs.
+          text = Path('apk-build.log').read_text(errors='replace')[-20000:]
+          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Android APK build failed::' + text)
+          PY
+          fi
+          exit "$status"
       - name: Verify signed APKs and bundled native ABIs
         run: |
           python3 - <<'PY'
