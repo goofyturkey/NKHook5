@@ -857,6 +857,13 @@ debugger.
 - rapidxml's `parse<0>` parses **in place**, so the document is copied into a
   mutable, null-terminated buffer first. `rapidxml::print(…, doc, 0)` is used
   for output, which keeps the indenting the Windows build produces.
+- `<Insert>` copies the operation's **text value** into the new node, not its
+  child elements (`allocate_node(…, curOp->value())` in
+  `Common/Util/Xml/ReflectedDocument.cpp`). So
+  `<Insert node="Entry" id="new"><Text>Mod text</Text></Insert>` yields an empty
+  `<Entry id="new"/>`; write `<Insert node="Entry" id="new">Mod text</Insert>`,
+  or nest a `<Select>`/`<Insert>` under it. This is the Windows behaviour, not
+  a porting bug.
 - `StatusDefinitionsExt` is a stand-in: the class does not exist in the
   NKHook5 tree, so `LoadAssets.cpp`'s status-flag bootstrap is approximated.
 - Mod *new* files (not present in `BTD5.jet`) are served by fabricating the
