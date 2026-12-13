@@ -550,7 +550,18 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
         return result;
     }
 
-    if (!isCUnzippedFile(result)) return result;
+    if (!isCUnzippedFile(result)) {
+        // XML is served through the same OpenFile, so a .xml that comes back
+        // as some other IFile implementation would silently never be patched.
+        if (p.ends_with(".xml") || p.ends_with(".rxml")) {
+            std::uintptr_t vtable = 0;
+            if (result) std::memcpy(&vtable, result, sizeof(vtable));
+            NKH_LOGD("OpenFile('%s'): result %p is not a CUnzippedFile "
+                     "(first word %#x); no mod asset was served",
+                     p.c_str(), result, static_cast<unsigned>(vtable));
+        }
+        return result;
+    }
 
     auto vanilla = readVanilla(p);
     if (!g_layout.valid) probeLayout(result, vanilla);
