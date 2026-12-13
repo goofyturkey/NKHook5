@@ -37,4 +37,10 @@ bool started();
 // The patch layer turns these into absolute addresses with it.
 std::uintptr_t nativeBase();
 
+// Dump the last few dozen OpenFile/FileExists calls (path, policy, raw return
+// value) to the crash log. Async-signal-safe; called by the crash handler just
+// before it re-raises, so a fault that happens just after a file call can be
+// tied back to that call.
+void dumpRecentFileCalls();
+
 } // namespace nkhook

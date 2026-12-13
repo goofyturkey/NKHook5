@@ -140,10 +140,31 @@ struct UnzippedLayout {
 };
 UnzippedLayout g_layout;
 
+bool readable(const void* p, std::size_t len);
+
 bool isCUnzippedFile(const void* p) {
     if (!p) return false;
-    void* const* vtable = reinterpret_cast<void* const*>(p);
-    return (std::uintptr_t)vtable == g_native.base + sig::CUnzippedFile_VTABLE;
+    // Compare the object's *vtable pointer* (its first word) with the
+    // CUnzippedFile vtable, not the object pointer itself. Comparing `p` made
+    // this false for every real object, so the in-place rewrite below never
+    // ran and no mod-supplied asset was ever served.
+    if (!readable(p, sizeof(void*))) return false;
+    void* const* vtableSlot = reinterpret_cast<void* const*>(p);
+    return *vtableSlot ==
+           reinterpret_cast<void*>(g_native.base + sig::CUnzippedFile_VTABLE);
+}
+
+// A non-null OpenFile result has to be an object whose vtable lives inside
+// libnative (every IFile implementation the game has is there). If it is not,
+// the original call did not really hand back a file: handing the value to the
+// game is what turns into a wild dereference a few instructions later (the
+// crash this guard exists for faulted on `ldr r0, [r0]` with r0 == 1).
+bool plausibleFileObject(const void* p) {
+    if (!p) return false;
+    if (!readable(p, sizeof(void*))) return false;
+    std::uintptr_t vtable = 0;
+    std::memcpy(&vtable, p, sizeof(vtable));
+    return vtable >= g_native.base && vtable < g_native.base + g_native.size;
 }
 
 // Is `p` readable for `len` bytes? Cheap guard against wild pointers.
@@ -373,6 +394,35 @@ int g_openCalls = 0;
 int g_existsCalls = 0;
 constexpr int kTraceCalls = 12;
 
+// --- diagnostics ---------------------------------------------------------
+// The crash this port is chasing faults a few instructions *after* OpenFile
+// returns, so the decisive evidence is "what did the original OpenFile return,
+// for which path, with which policy". These rings keep the last few dozen
+// calls; crash.cpp dumps them from the signal handler (write(2) only).
+constexpr int kRecentFileCalls = 48;
+struct FileCall {
+    std::uintptr_t seq;
+    std::uintptr_t policy;
+    std::uintptr_t result;
+    std::uint32_t kind;          // 0 = OpenFile, 1 = FileExists
+    char path[80];
+};
+FileCall g_recentCalls[kRecentFileCalls] = {};
+std::uintptr_t g_recentSeq = 0;
+
+void recordFileCall(std::uint32_t kind, const std::string& path,
+                    const void* policy, const void* result) {
+    FileCall& slot = g_recentCalls[(g_recentSeq++) % kRecentFileCalls];
+    slot.seq = g_recentSeq;
+    slot.kind = kind;
+    slot.policy = reinterpret_cast<std::uintptr_t>(policy);
+    slot.result = reinterpret_cast<std::uintptr_t>(result);
+    std::size_t n = path.size() < sizeof(slot.path) - 1
+                        ? path.size() : sizeof(slot.path) - 1;
+    std::memcpy(slot.path, path.data(), n);
+    slot.path[n] = '\0';
+}
+
 void* openFileHook(void* self, const std::string* path, const void* policy, int mode) {
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
     const bool trace = g_openCalls < kTraceCalls;
@@ -385,7 +435,18 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
 
     std::string p = path ? *path : "";
     void* result = g_origOpenFile(self, path, policy, mode);
+    recordFileCall(0, p, policy, result);
     if (trace) NKH_LOGD("OpenFile #%d original -> %p", g_openCalls, result);
+
+    // A result that is not an object in libnative is not a file. Returning it
+    // is what crashes the game; null is a value the game already handles for
+    // "not found", so substitute that and say so.
+    if (result && !plausibleFileObject(result)) {
+        NKH_LOGE("OpenFile('%s') original returned %p, which is not an object "
+                 "in libnative; returning null instead",
+                 p.c_str(), result);
+        return nullptr;
+    }
 
     if (p.empty()) return result;
 
@@ -439,11 +500,40 @@ bool fileExistsHook(void* self, const std::string* path, const void* policy,
                  path ? path->c_str() : "(null)");
     loadMods();
     std::string p = path ? *path : "";
-    if (!p.empty() && assets::AssetServer::GetServer()->Has(p)) return true;
-    return g_origFileExists(self, path, policy, extra);
+    if (!p.empty() && assets::AssetServer::GetServer()->Has(p)) {
+        recordFileCall(1, p, policy, reinterpret_cast<void*>(1));
+        return true;
+    }
+    bool exists = g_origFileExists(self, path, policy, extra);
+    recordFileCall(1, p, policy, reinterpret_cast<void*>(exists ? 1 : 0));
+    return exists;
+}
+
+// Async-signal-safe dump of the rings above; called by the crash handler.
+void dumpRecentFileCallsImpl() {
+    char line[256];
+    std::snprintf(line, sizeof(line), "=== last file calls (oldest first) ===");
+    crash_log(line);
+    const std::uintptr_t oldest =
+        g_recentSeq > kRecentFileCalls ? g_recentSeq - kRecentFileCalls : 1;
+    for (std::uintptr_t s = oldest; s <= g_recentSeq; ++s) {
+        const FileCall& c = g_recentCalls[(s - 1) % kRecentFileCalls];
+        if (c.seq != s) continue;
+        std::snprintf(line, sizeof(line),
+                      "#%llu %s policy=%p result=%p path=%s",
+                      (unsigned long long)s, c.kind ? "Exists" : "Open",
+                      reinterpret_cast<void*>(c.policy),
+                      reinterpret_cast<void*>(c.result), c.path);
+        crash_log(line);
+    }
+    std::snprintf(line, sizeof(line), "=== end file calls ===");
+    crash_log(line);
 }
 
 } // namespace
+
+// Public entry point used by crash.cpp (see loader.hpp).
+void dumpRecentFileCalls() { dumpRecentFileCallsImpl(); }
 
 void configure(const std::string& modsDir, const std::string& dataDir,
                AAssetManager* assetManager) {

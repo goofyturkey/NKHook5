@@ -137,7 +137,7 @@ Source: `btd5-Decomp` → `btd5/symbols/android-4.8/{functions,vtables,typeinfo}
 | RVA | symbol | state |
 |---|---|---|
 | `0x75934c` | `CBaseFileIO::OpenFile` | labelled |
-| `0x75967c` | `CBaseFileIO::FileExists` (candidate) | **UNVERIFIED** |
+| `0x7598e8` / v7a `0x4e4e08` | `CBaseFileIO::FileExists` | **recovered** |
 | `0x758b10` / `0x75a730` | `CBaseFileIO` ctor / dtor | labelled |
 | `0x759ae0` / `0x759c48` / `0x759f58` | `FileDelete` / `FileCopy` / `FileRename` | labelled |
 | `0x77d670` / `0x77d998` / `0x77ea28` | `CFile` ctor / `Open` / `ReadBytes` | labelled |
@@ -152,10 +152,20 @@ Source: `btd5-Decomp` → `btd5/symbols/android-4.8/{functions,vtables,typeinfo}
 | `0x401858` / `0x402278` | bloon popped / leaked | labelled |
 | `0x43ed64` / `0x441010` | tower placed / upgraded | labelled |
 
-`CBaseFileIO::FileExists` is **not** in the database. The candidate is the first
-unlabelled function after `OpenFile` (`0x75967c`, 296 bytes, before
-`FileDelete` at `0x759ae0`). If the `FileExists` hook misbehaves, set
-`NKHOOK_SKIP_FILEEXISTS` in `loader.cpp` or correct the RVA.
+`CBaseFileIO::FileExists` is **not** in the database, but it was recovered from
+the binary instead of guessed again. The earlier candidate — "first unlabelled
+function after `OpenFile`", `0x75967c` (v7a `0x4e4c78`) — is the **zip opener**
+that `OpenFile`'s policy dispatch calls (arm64 `0x75967c` calls `0x88413c` →
+`0x8841f8` → `0x884ecc`, the `LoadFrom` chain; it returns an `IFile *`). It has
+exactly one caller, `OpenFile`. Hooking it as a `bool`-returning function made
+`OpenFile` return the hook's `true` — i.e. `1` — and the game then faulted on
+`ldr r0, [r0]` with `r0 == 1` as soon as a mod supplied the asset.
+
+The real `FileExists` is `0x7598e8` (v7a `0x4e4e08`): it takes three arguments
+(`this`, path, policy), walks the same per-policy entry list as `OpenFile`, and
+returns `0`/`1` (`mov w0, wzr` / `mov w0, #1`; v7a `movs r0, #0` / `#1`). It has
+hundreds of callers (54 in the v7a text), which is what an existence probe
+should have.
 
 `nfw::string` is `std::basic_string<char, char_traits<char>,
 newframework_allocator<char>>` (`NKHook5/Util/NewFramework.h`). The allocator
@@ -182,7 +192,7 @@ than a patch class, because it needs the archive reader or the merge engine.
 |---|---|---|
 | `CApp::Init_Debugger_Patch` | — | dropped (no WinMain debugger check) |
 | `CApplyStatusEffectTask::Fire` | unlabelled | blocked (a) |
-| `CBaseFileIO::FileExists` | `0x75967c` / v7a `0x4e4c78` | **done** |
+| `CBaseFileIO::FileExists` | `0x7598e8` / v7a `0x4e4e08` | **done** |
 | `CBaseFileIO::OpenFile` | `0x75934c` / v7a `0x4e4a14` | **done** |
 | `CBasePositionableObject::Constructor` | commented out upstream | n/a |
 | `CBloon::Update` | unlabelled | blocked (b) |
@@ -373,8 +383,8 @@ Order of likelihood for first-run failure:
    fell back to scanning the object for a pointer to the vanilla bytes paired
    with a `u32` equal to their length. Either way the chosen offsets are logged,
    so a wrong guess is visible immediately.
-3. **`FileExists` RVA.** If the game ignores a mod that only *adds* files, the
-   candidate `0x75967c` is wrong.
+3. **`FileExists` RVA.** Resolved — see §7.10. `0x75967c` was the zip opener,
+   not `FileExists`; the real one is `0x7598e8` (v7a `0x4e4e08`).
 4. **Java up-calls.** `libnative` may `FindClass` a shell class this port does
    not provide, or call a method with a different signature. `adb logcat` will
    show `NoSuchMethodError`. Add the class/method to `com/ninjakiwi/Stubs.kt`.
@@ -788,6 +798,45 @@ bytes, sha256 `1bcd20a7…98230a`, build-id `b77ff25b0b85415b`, NDK r25b), which
 is the binary `signatures.hpp` already documents; the v7a half was derived
 earlier by name-transfer. The two `CGoogleLicensing` hooks plus the gate patch
 cover both ABIs.
+
+### 7.10 The "opens a mod area, then SIGSEGV at address 0x1" crash
+
+Symptom (v7a build, licence spoof already in place): selecting an area that a
+mod touches dies with
+
+```
+SIGSEGV, fault addr 0x1, pc = libnative.so + 0x525af4
+```
+
+`0x525af4` is `ldr r0, [r0]` inside `CJSONWrapper::ReadValue`, three
+instructions after `bl CBaseFileIO::OpenFile` (`0x525aea`). So `OpenFile`
+returned `1`, and the game dereferenced it as an `IFile *`.
+
+`OpenFile` itself can only return `0` or a pointer — every one of its policy
+handlers returns one of those. The `1` came from the **file hook**: the
+`FileExists` hook was installed on `0x4e4c78`, which is not `FileExists` but
+the zip opener `OpenFile`'s own policy dispatch calls. Its hook returns
+`bool`, so `server->Has(path)` being true for a mod-supplied asset made the
+opener "return" `1`, which `OpenFile` accepted as the opened file
+(`cmp fp, #0; bne`) and handed back. The game then read the object pointer of
+address `1`.
+
+Two independent fixes, both needed:
+
+1. **`CBaseFileIO::FileExists` re-targeted** to the real function (`0x7598e8` /
+   `0x4e4e08`, see §3). It is no longer a `bool` hook on a pointer-returning
+   function.
+2. **`isCUnzippedFile` dereferences.** It compared the *object pointer* against
+   the `CUnzippedFile` vtable address instead of the object's first word, so it
+   was false for every real object and the in-place rewrite that serves mod
+   assets never ran. Mod replacements were therefore silently ignored.
+
+A guard was also added so a non-null `OpenFile` result that is not an object
+inside `libnative` is logged and replaced with `null` (which the game already
+handles as "not found") instead of being handed back, and the crash handler now
+dumps the last 48 `OpenFile`/`FileExists` calls — path, policy and raw return
+value — so a fault of this shape can be attributed to a call without a device
+debugger.
 
 ## 8. Fidelity notes / known simplifications
 

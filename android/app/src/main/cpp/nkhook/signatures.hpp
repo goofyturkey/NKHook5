@@ -83,8 +83,12 @@ inline constexpr char kLibNativeSha256[] =
 // IFile *CBaseFileIO::OpenFile(const std::string &, const CFilePolicy &, eFileOpenMode)
 inline constexpr std::uintptr_t CBaseFileIO_OpenFile = 0x75934c;
 // bool CBaseFileIO::FileExists(const std::string &, const CFilePolicy &)
-// UNVERIFIED: first unlabelled function after OpenFile (0x75967c..0x759ae0).
-inline constexpr std::uintptr_t CBaseFileIO_FileExists = 0x75967c;
+// Recovered, not guessed: 0x7598e8 walks the same per-policy entry list as
+// OpenFile (0x75934c) but returns bool (0/1) and takes three arguments
+// (this, path, policy). It has hundreds of callers. The earlier candidate
+// 0x75967c is the *zip opener* that OpenFile's policy dispatch calls; hooking
+// it as a bool-returning function made OpenFile return 1 (the hook's "true").
+inline constexpr std::uintptr_t CBaseFileIO_FileExists = 0x7598e8;
 inline constexpr std::uintptr_t CBaseFileIO_CCTOR = 0x758b10;
 inline constexpr std::uintptr_t CBaseFileIO_FileDelete = 0x759ae0;
 inline constexpr std::uintptr_t CBaseFileIO_FileCopy = 0x759c48;
@@ -196,7 +200,9 @@ inline constexpr char kLibNativeSha256[] =
     "f152a48ccc7a3e49f891c0eec7c905352ab053cac42b1ab3c453ed3b65bf73e2";
 
 inline constexpr std::uintptr_t CBaseFileIO_OpenFile = 0x4e4a14;   // EXACT
-inline constexpr std::uintptr_t CBaseFileIO_FileExists = 0x4e4c78; // DERIVED
+// 0x4e4e08: same shape as the arm64 0x7598e8 (policy walk, bool result, three
+// arguments) and 54 call sites. 0x4e4c78 is the zip opener OpenFile calls.
+inline constexpr std::uintptr_t CBaseFileIO_FileExists = 0x4e4e08; // RECOVERED
 inline constexpr std::uintptr_t CBaseFileIO_CCTOR = 0x4e445c;      // DERIVED
 inline constexpr std::uintptr_t CBaseFileIO_FileDelete = 0x4e4f40; // EXACT
 inline constexpr std::uintptr_t CBaseFileIO_FileCopy = 0x4e505c;   // EXACT

@@ -30,6 +30,7 @@
 #include <cstring>
 
 #include "../log.hpp"
+#include "loader.hpp"
 
 namespace {
 
@@ -156,6 +157,10 @@ void handler(int sig, siginfo_t* si, void* rawUc) {
         std::snprintf(line, sizeof(line), "    #%02d %s", i, desc);
         nkhook::crash_log(line);
     }
+    // The file hooks are the usual suspects: dump what the last calls returned
+    // before describing the mapping.
+    nkhook::dumpRecentFileCalls();
+
     nkhook::crash_log("=== mapped libraries ===");
     dumpModules();
     nkhook::crash_log("=== end crash report ===");
