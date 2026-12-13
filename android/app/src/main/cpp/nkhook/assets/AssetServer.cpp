@@ -35,6 +35,14 @@ bool AssetServer::Has(const fs::path& assetPath) {
     return false;
 }
 
+bool AssetServer::HasModFor(const fs::path& assetPath) {
+    if (Has(assetPath)) return true;
+    fs::path reflected = assetPath;
+    reflected.replace_extension("rxml");
+    if (reflected == assetPath) return false;
+    return Has(reflected);
+}
+
 std::shared_ptr<Asset> AssetServer::Serve(const fs::path& assetPath,
                                           const std::vector<std::uint8_t>& vanilla) {
     for (auto& cached : cache) {

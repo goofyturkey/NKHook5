@@ -254,6 +254,39 @@ bool matchesLayout(const std::uint8_t* bytes, int contentOff, int sizeOff,
     return size == vanilla.size();
 }
 
+// Install the offsets predicted from the disassembly without marking the
+// layout confirmed. makeUnzippedFile() already falls back to these, and they
+// let the object's own bytes be read before a probe has succeeded.
+void ensurePredictedLayout() {
+    if (g_layout.valid) return;
+    g_layout.contentOff = kPredictedContentOff;
+    g_layout.sizeOff = kPredictedSizeOff;
+    g_layout.pathOff = kPredictedPathOff;
+    g_layout.objectSize = kPredictedObjectSize;
+}
+
+// Read fileContent/fileSize back out of a CUnzippedFile.
+//
+// This is what the Windows port uses as the vanilla document: CZipFile::LoadFrom
+// copies `pAsset->fileContent` into vanillaData, so it never has to find the
+// file again. Re-reading the archive on Android is not always possible -- the
+// localisation .xml documents are not in BTD5.jet -- and giving up in that case
+// is exactly "the mod loads but its text does not".
+std::vector<std::uint8_t> readObjectContent(const void* obj) {
+    std::vector<std::uint8_t> out;
+    if (!obj || !readable(obj, g_layout.objectSize)) return out;
+    const auto* bytes = static_cast<const std::uint8_t*>(obj);
+    void* content = nullptr;
+    std::memcpy(&content, bytes + g_layout.contentOff, sizeof(content));
+    std::uint32_t size = 0;
+    std::memcpy(&size, bytes + g_layout.sizeOff, sizeof(size));
+    if (!content || size == 0) return out;
+    if (!readable(content, size)) return out;
+    out.assign(static_cast<const std::uint8_t*>(content),
+               static_cast<const std::uint8_t*>(content) + size);
+    return out;
+}
+
 void probeLayout(const void* obj, const std::vector<std::uint8_t>& vanilla) {
     if (g_layout.valid || !obj || vanilla.empty()) return;
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(obj);
@@ -608,19 +641,67 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
     if (!isCUnzippedFile(result)) {
         // XML is served through the same OpenFile, so a .xml that comes back
         // as some other IFile implementation would silently never be patched.
-        if (p.ends_with(".xml") || p.ends_with(".rxml")) {
+        // The localisation documents do exactly this on device, so say so at a
+        // level that survives a logcat capture, and try to serve it anyway
+        // when a mod actually wants the file: build the CUnzippedFile the game
+        // would have built (the same object makeUnzippedFile fabricates for a
+        // mod-added file) and hand that back.
+        const bool xmlPath = p.ends_with(".xml") || p.ends_with(".rxml");
+        if (xmlPath) {
             std::uintptr_t vtable = 0;
             if (result) std::memcpy(&vtable, result, sizeof(vtable));
-            NKH_LOGD("OpenFile('%s'): result %p is not a CUnzippedFile "
-                     "(first word %#x); no mod asset was served",
+            NKH_LOGI("OpenFile(XML) '%s': result %p is NOT a CUnzippedFile "
+                     "(first word %#x); the game built another IFile type, so "
+                     "its bytes cannot be rewritten in place",
                      p.c_str(), result, static_cast<unsigned>(vtable));
+
+            auto* server = assets::AssetServer::GetServer();
+            if (server->HasModFor(p)) {
+                auto served = server->Serve(p, readVanilla(p));
+                if (served && !served->GetData().empty()) {
+                    ensurePredictedLayout();
+                    void* obj = makeUnzippedFile(p, served->GetData().data(),
+                                                 served->GetData().size());
+                    if (obj) {
+                        NKH_LOGW("OpenFile(XML) '%s': substituted a "
+                                 "CUnzippedFile built from %zu mod bytes "
+                                 "(obj=%p)",
+                                 p.c_str(), served->GetData().size(), obj);
+                        return obj;
+                    }
+                    NKH_LOGE("OpenFile(XML) '%s': a mod supplies it but the "
+                             "object could not be built", p.c_str());
+                }
+            }
         }
         return result;
     }
 
+    ensurePredictedLayout();
+
     auto vanilla = readVanilla(p);
+    if (vanilla.empty()) {
+        // Mirror CZipFile::LoadFrom: the object the game just built *is* the
+        // vanilla file. Reading it back out of the archive is not always
+        // possible, and returning early here is exactly "the mod loads but its
+        // text does not".
+        vanilla = readObjectContent(result);
+        if (!vanilla.empty())
+            NKH_LOGI("OpenFile(XML) '%s': %zu bytes of vanilla taken from the "
+                     "file object (not readable from BTD5.jet or the APK "
+                     "assets)",
+                     p.c_str(), vanilla.size());
+    }
     if (!g_layout.valid) probeLayout(result, vanilla);
-    if (!g_layout.valid) return result;
+    if (!g_layout.valid) {
+        // Nothing to compare the object against. The predicted offsets are
+        // already what makeUnzippedFile uses, so carry on rather than skipping
+        // the mod asset entirely.
+        ensurePredictedLayout();
+        g_layout.valid = true;
+        NKH_LOGW("OpenFile(XML) '%s': layout unconfirmed, using the predicted "
+                 "offsets", p.c_str());
+    }
 
     // Hand the vanilla bytes to every extension that targets this file and is
     // not a custom document (mirrors Windows CZipFile::LoadFrom).

@@ -857,6 +857,17 @@ debugger.
 - rapidxml's `parse<0>` parses **in place**, so the document is copied into a
   mutable, null-terminated buffer first. `rapidxml::print(…, doc, 0)` is used
   for output, which keeps the indenting the Windows build produces.
+- **Vanilla bytes come from the file object, not from re-reading the archive.**
+  The Windows port hooks `CZipFile::LoadFrom` and copies `pAsset->fileContent`
+  into `vanillaData` (`NKHook5/Patches/CZipFile/LoadFrom.cpp`), so it never has
+  to find the file again. The Android port hooks the higher-level
+  `CBaseFileIO::OpenFile` and originally re-read the asset from `BTD5.jet` (and
+  then the APK's loose `assets/`). The localisation documents are in neither:
+  the game builds them some other way, so `readVanilla()` returned empty, the
+  layout probe bailed out on the empty buffer, and `openFileHook` returned the
+  object untouched — which looks exactly like "the mod loads but its text does
+  not". `readObjectContent()` now reads `fileContent`/`fileSize` back out of the
+  `CUnzippedFile` itself, mirroring `LoadFrom`.
 - `<Insert>` copies the operation's **text value** into the new node, not its
   child elements (`allocate_node(…, curOp->value())` in
   `Common/Util/Xml/ReflectedDocument.cpp`). So

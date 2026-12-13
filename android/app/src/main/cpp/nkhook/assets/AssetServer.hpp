@@ -31,6 +31,10 @@ namespace nkhook::assets {
 
         void AddSource(AssetSource* source);
         bool Has(const fs::path& assetPath);
+        // True when a mod supplies `assetPath` itself *or* a same-named .rxml
+        // for it. Serve() would return the vanilla bytes unchanged when only a
+        // .rxml exists, so Has() alone cannot tell "a mod wants this file".
+        bool HasModFor(const fs::path& assetPath);
         std::shared_ptr<Asset> Serve(const fs::path& assetPath,
                                      const std::vector<std::uint8_t>& vanilla);
     };
