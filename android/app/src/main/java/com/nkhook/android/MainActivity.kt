@@ -96,13 +96,17 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(8))
         })
 
-        modList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply {
-            addView(modList)
+        // The mod list is part of the page, not a scrollable of its own: the
+        // whole screen scrolls, so a long mod list pushes the diagnostics
+        // buttons down instead of trapping them behind a nested scroll.
+        modList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
             )
-        })
+        }
+        root.addView(modList)
 
         root.addView(Button(this).apply {
             text = "Refresh"
@@ -186,7 +190,14 @@ class MainActivity : Activity() {
                    "copy to Downloads. After a crash it records the faulting address."
         })
 
-        setContentView(root)
+        // The page is a single scrolling column: the launcher has more content
+        // than a phone screen holds (status, storage, every mod, then the
+        // diagnostics), and only the mod list used to scroll -- so the buttons
+        // at the bottom were unreachable on a small screen.
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        })
         refresh()
     }
 
