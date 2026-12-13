@@ -56,7 +56,10 @@ namespace {
 void bootstrapExtensions(assets::AssetServer* server);
 
 // --- configuration --------------------------------------------------------
-std::string g_modsDir;
+// Mod archives are read from more than one directory (the shared-storage save
+// root and the app's own external files dir), so the loader is configured with
+// a ';'-separated list. Paths on Android never contain ';'.
+std::vector<std::string> g_modsDirs;
 std::string g_dataDir;
 AAssetManager* g_assetManager = nullptr;
 
@@ -322,12 +325,47 @@ bool openJet() {
     return true;
 }
 
+// Reads a loose file straight out of the game APK's assets/ tree.
+//
+// BTD5.jet is the canonical store, but not everything is packed into it: the
+// localisation documents are the case that matters here, because they are what
+// a .rxml patch is applied to. If the base document is not in the archive, the
+// patch has nothing to reflect onto and ServeXML quietly falls back to serving
+// the file unpatched -- which looks exactly like "the mod loads but its text
+// does not".
+std::vector<std::uint8_t> readLooseAsset(const std::string& path) {
+    std::vector<std::uint8_t> out;
+    if (!g_assetManager) return out;
+    AAsset* asset = AAssetManager_open(g_assetManager, path.c_str(),
+                                       AASSET_MODE_STREAMING);
+    if (!asset) return out;
+    off64_t len = AAsset_getLength64(asset);
+    if (len > 0) {
+        out.resize(static_cast<std::size_t>(len));
+        int got = AAsset_read(asset, out.data(), out.size());
+        if (got < 0) out.clear();
+        else if (static_cast<off64_t>(got) < len)
+            out.resize(static_cast<std::size_t>(got));
+    }
+    AAsset_close(asset);
+    return out;
+}
+
 std::vector<std::uint8_t> readVanilla(const std::string& path) {
     std::vector<std::uint8_t> out;
-    if (!g_jetAsset && !openJet()) return out;
-    if (!g_jet.HasEntry(path)) return out;
-    if (!g_jet.Read(path, out)) {
-        NKH_LOGW("failed to read vanilla asset %s", path.c_str());
+    if (g_jetAsset || openJet()) {
+        if (g_jet.HasEntry(path)) {
+            if (g_jet.Read(path, out)) return out;
+            NKH_LOGW("failed to read vanilla asset %s", path.c_str());
+            out.clear();
+        }
+    }
+    auto loose = readLooseAsset(path);
+    if (!loose.empty()) {
+        NKH_LOGD("vanilla asset %s: %zu bytes from the APK assets (not in "
+                 "BTD5.jet)",
+                 path.c_str(), loose.size());
+        return loose;
     }
     return out;
 }
@@ -337,13 +375,9 @@ void loadMods() {
     if (g_modsLoaded) return;
     g_modsLoaded = true;
 
-    if (g_modsDir.empty()) {
+    if (g_modsDirs.empty()) {
         NKH_LOGI("no mods directory configured");
         return;
-    }
-    std::error_code ec;
-    if (!std::filesystem::exists(g_modsDir, ec)) {
-        std::filesystem::create_directories(g_modsDir, ec);
     }
 
     // Collect (loadOrder, source) pairs first so the compatibility check can
@@ -351,7 +385,16 @@ void loadMods() {
     std::vector<std::pair<assets::LoadOrder, std::shared_ptr<assets::ModArchive>>> loaded;
     std::vector<std::shared_ptr<assets::ModAssetSource>> owned;
 
-    for (auto& entry : std::filesystem::directory_iterator(g_modsDir, ec)) {
+    for (const auto& dir : g_modsDirs) {
+    std::error_code ec;
+    if (!std::filesystem::exists(dir, ec)) {
+        // Not fatal: the shared-storage folder only exists once the user has
+        // granted access (or ever dropped a mod there).
+        NKH_LOGD("mods directory %s does not exist", dir.c_str());
+        continue;
+    }
+    NKH_LOGI("scanning mods directory %s", dir.c_str());
+    for (auto& entry : std::filesystem::directory_iterator(dir, ec)) {
         if (!entry.is_regular_file()) continue;
         auto ext = entry.path().extension().string();
         for (auto& c : ext) c = (char)tolower((unsigned char)c);
@@ -368,6 +411,7 @@ void loadMods() {
             NKH_LOGE("mod load failed for %s: %s", entry.path().string().c_str(), ex.what());
         }
     }
+    } // for (dir : g_modsDirs)
 
     int baseCount = 0;
     for (auto& [order, arch] : loaded)
@@ -666,12 +710,21 @@ void dumpRecentFileCallsImpl() {
 // Public entry point used by crash.cpp (see loader.hpp).
 void dumpRecentFileCalls() { dumpRecentFileCallsImpl(); }
 
-void configure(const std::string& modsDir, const std::string& dataDir,
+void configure(const std::string& modsDirs, const std::string& dataDir,
                AAssetManager* assetManager) {
-    g_modsDir = modsDir;
+    g_modsDirs.clear();
+    std::size_t start = 0;
+    while (start <= modsDirs.size()) {
+        auto end = modsDirs.find(';', start);
+        if (end == std::string::npos) end = modsDirs.size();
+        if (end > start) g_modsDirs.push_back(modsDirs.substr(start, end - start));
+        start = end + 1;
+    }
     g_dataDir = dataDir;
     g_assetManager = assetManager;
-    NKH_LOGI("configured: mods=%s data=%s", modsDir.c_str(), dataDir.c_str());
+    NKH_LOGI("configured: data=%s", dataDir.c_str());
+    for (const auto& d : g_modsDirs) NKH_LOGI("configured: mods dir %s", d.c_str());
+    if (g_modsDirs.empty()) NKH_LOGW("configured: no mods directories");
 }
 
 namespace {

@@ -2,9 +2,11 @@ package com.nkhook.android
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -24,8 +26,12 @@ import com.ninjakiwi.MainActivity as GameActivity
 class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
+    private lateinit var storageText: TextView
     private lateinit var modList: LinearLayout
     private lateinit var launchButton: Button
+
+    /** Runtime-permission request code for shared-storage access (API <= 29). */
+    private val reqStorage = 4702
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +69,19 @@ class MainActivity : Activity() {
         root.addView(launchButton)
 
         root.addView(TextView(this).apply {
+            text = "Storage"
+            textSize = 16f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        })
+        storageText = TextView(this).apply { textSize = 12f }
+        root.addView(storageText)
+        root.addView(Button(this).apply {
+            text = "Allow access to the save folder"
+            setOnClickListener { requestStorageAccess() }
+        })
+
+        root.addView(TextView(this).apply {
             text = "Mods"
             textSize = 16f
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
@@ -70,7 +89,9 @@ class MainActivity : Activity() {
         })
         val modExtensions = Constants.MOD_EXTENSIONS.joinToString(" / ") { ".$it" }
         root.addView(TextView(this).apply {
-            text = "Drop $modExtensions mod files in:\n${ModsRepository.modsDir(this@MainActivity)}"
+            text = "Drop $modExtensions mod files in:\n" +
+                   ModsRepository.modsDirs(this@MainActivity)
+                       .joinToString("\n") { it.absolutePath }
             textSize = 11f
             setPadding(0, 0, 0, dp(8))
         })
@@ -171,6 +192,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The save root is cached; drop the cache so a grant made in Settings
+        // while the launcher was in the background is picked up.
+        Storage.refresh()
         refresh()
         // Coming back to the launcher after a crash is the moment the abort
         // reason is still in the buffer.
@@ -208,6 +232,20 @@ class MainActivity : Activity() {
         }
         launchButton.isEnabled = installed
 
+        val saveRoot = Storage.saveRoot(this)
+        val publicRoot = Storage.publicRoot()
+        storageText.text = buildString {
+            append("Saves: ${saveRoot.absolutePath}\n")
+            if (Storage.usingPublicRoot()) {
+                append("Shared storage ✓ — survives a reinstall.\n")
+            } else {
+                append("Falling back to app storage: shared storage is not ")
+                append("writable. Tap below to allow access to\n")
+                append(publicRoot.absolutePath).append("\n")
+                append("(needed so progress survives a reinstall).")
+            }
+        }
+
         val mods = ModsRepository.listMods(this)
         if (mods.isEmpty()) {
             modList.addView(TextView(this).apply { text = "No mods found." })
@@ -222,8 +260,33 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Only the storage-permission answer is ours; everything else goes to the
-     * framework. The save that was waiting is completed by [LogViewer].
+     * Asks for the access shared storage needs. Android 11+ has no runtime
+     * prompt for this: the user has to toggle All files access in Settings, so
+     * we send them to the right screen. Android 10 and older use the ordinary
+     * runtime permission.
+     */
+    private fun requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Storage.grantIntent(this)
+                ?: Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            try {
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this, "Could not open the storage settings: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            return
+        }
+        requestPermissions(
+            arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), reqStorage
+        )
+    }
+
+    /**
+     * Only the storage-permission answers are ours; everything else goes to the
+     * framework. The log save that was waiting is completed by [LogViewer].
      */
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -231,6 +294,19 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         if (LogViewer.handlePermissionResult(this, requestCode, grantResults)) return
+        if (requestCode == reqStorage) {
+            Storage.refresh()
+            refresh()
+            val granted = grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+            Toast.makeText(
+                this,
+                if (granted) "Shared storage available"
+                else "Storage permission denied — saves stay in app storage",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 

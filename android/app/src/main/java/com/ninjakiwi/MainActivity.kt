@@ -122,6 +122,13 @@ class MainActivity : Activity() {
         com.nkhook.android.NKLog.i(
             "NKHook5", "game activity onCreate (package ${packageName})"
         )
+        // The engine asks for its save path during nativeLoad, so record the
+        // answer here: it is the one line that says where progress will go.
+        com.nkhook.android.NKLog.i(
+            "NKHook5",
+            "save root: ${com.nkhook.android.Storage.saveRoot(this).absolutePath} " +
+                "(shared storage: ${com.nkhook.android.Storage.usingPublicRoot()})"
+        )
 
         // Load libnative and start the mod loader before any surface exists:
         // the engine starts reading assets during nativeLoad.
@@ -291,7 +298,17 @@ class MainActivity : Activity() {
 
     // ---- storage paths -----------------------------------------------------
 
-    private fun internalPath(): String = filesDir.absolutePath
+    /**
+     * Where the engine writes its saves.
+     *
+     * This is the path behind `getInternalStoragePath`, `getStorageDirectory`,
+     * `getSaveDirectory` and `getDataDirectory`, so it is the single switch that
+     * moves the game's progress into shared storage (see
+     * [com.nkhook.android.Storage]). It used to be `filesDir`, which is
+     * unreachable from a file manager and dies with the app.
+     */
+    private fun internalPath(): String =
+        com.nkhook.android.Storage.saveRoot(this).absolutePath
 
     private fun externalFilesPath(): String =
         getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath

@@ -106,9 +106,16 @@ object GameLoader {
         JavaTrace.log("prepare: step 3 begin")
         NKLog.i(TAG, "step 3: rewriting libnative's PLT")
         try {
+            // The game's hardcoded private path is redirected into the save
+            // root, so any save the engine writes through the *native* file IO
+            // (not just the Java up-calls) lands in the same place as the ones
+            // written through getSaveDirectory().
+            val saveRoot = Storage.saveRoot(context).absolutePath
+            NKLog.i(TAG, "redirecting the game's private storage to $saveRoot")
+            JavaTrace.log("launcherfix: game private storage -> $saveRoot")
             LauncherFix.setDataPaths(
                 "/data/data/${Constants.GAME_PACKAGE}",
-                context.filesDir.absolutePath
+                saveRoot
             )
             LauncherFix.performPatches()
         } catch (e: UnsatisfiedLinkError) {
@@ -120,11 +127,19 @@ object GameLoader {
         // 4. Start the mod loader. NKHook's initializer loads libnkhook.so.
         JavaTrace.log("prepare: step 4 begin (hooks=$hookEnabled)")
         NKLog.i(TAG, "step 4: configuring the mod loader (hooks=$hookEnabled)")
-        val modsDir = File(context.getExternalFilesDir(null), Constants.MODS_DIRNAME)
-        modsDir.mkdirs()
+        // Mods are read from every directory ModsRepository knows about; the
+        // primary one is <save root>/Mods once shared storage is available.
+        // The native side takes a ';'-separated list (Android paths never
+        // contain ';').
+        val modsDirs = ModsRepository.modsDirs(context)
+        NKLog.i(TAG, "mods directories: ${modsDirs.joinToString(";") { it.absolutePath }}")
         return try {
             JavaTrace.log("prepare: configure begin")
-            NKHook.configure(modsDir.absolutePath, context.filesDir.absolutePath, assetManager)
+            NKHook.configure(
+                modsDirs.joinToString(";") { it.absolutePath },
+                Storage.saveRoot(context).absolutePath,
+                assetManager
+            )
             JavaTrace.log("prepare: configure returned")
             NKHook.setEnabled(hookEnabled)
             JavaTrace.log("prepare: setEnabled returned")

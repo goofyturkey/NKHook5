@@ -338,7 +338,7 @@ Both ABIs are hooked. They pin different Dobby commits — see §3 and §7.7.
 
 1. Install the **unmodified** BTD5 4.8 from Google Play (`com.ninjakiwi.bloonstd5`).
 2. Install `app-debug.apk` (the launcher).
-3. Push mods into the launcher's mod dir:
+3. Push mods into a launcher mod dir (both are scanned, see §9):
 
    ```bash
    adb push MyMod.nkh /sdcard/Android/data/com.nkhook.android/files/Mods/
@@ -884,3 +884,58 @@ debugger.
   0x827c20` into `[r0]` and call it instead.
 - The Windows tree is itself incomplete (`StatusDefinitionsExt` missing, several
   patches commented out); this port mirrors its intent, not its bugs.
+
+## 9. Save data and mods live in shared storage
+
+The engine resolves its storage through the activity: `getInternalStoragePath`
+(`0x500046`), `getExternalStoragePath` (`0x500058`), `getCacheStoragePath`
+(`0x500068`), plus `getStorageDirectory`/`getSaveDirectory`/`getDataDirectory`
+in the shell. `com.ninjakiwi.MainActivity.internalPath()` used to answer
+`filesDir`, which is correct but invisible: progress dies with the app and
+cannot be copied off the device.
+
+`com.nkhook.android.Storage` now answers with `/storage/emulated/0/NKHook5`
+(`Storage::ROOT_DIR_NAME`), a top-level folder next to `Download`. Two things
+consume it:
+
+- `internalPath()` in the game activity, so every Java up-call that asks for a
+  save path points there;
+- `LauncherFix.setDataPaths("/data/data/com.ninjakiwi.bloonstd5", saveRoot)` in
+  `GameLoader.prepare`, so the *native* `fopen`/`rename` redirection
+  (`launcher-fix.cpp`) lands in the same place for saves the engine writes
+  without asking Java.
+
+### Permission
+
+Shared storage is not writable on request:
+
+| Android | requirement |
+|---|---|
+| 29 (Q) | `requestLegacyExternalStorage` (manifest) + `WRITE_EXTERNAL_STORAGE` runtime |
+| 30+ (R) | `MANAGE_EXTERNAL_STORAGE`, granted in Settings → Apps → All files access |
+
+`Storage.isPublicRootUsable()` does not trust any of that: it runs a real
+`mkdirs()` + write + delete in the target folder, because that is exactly what
+the game's `fopen()` will be allowed to do. If the probe fails, `saveRoot()`
+falls back to `getExternalFilesDir(null)` (no permission, but wiped on
+uninstall), and the launcher UI says so and offers the grant. The result is
+cached; `Storage.refresh()` drops the cache, and the launcher calls it in
+`onResume` so a grant made in Settings is picked up on the way back.
+
+### Mods follow the same root
+
+`Storage.modsDirs()` returns `<save root>/Mods` first, then the app's own
+external files dir. `ModsRepository.listMods` scans both and de-duplicates by
+file name (the earlier directory wins), so mods dropped in the old location
+keep loading. `NKHook.configure` takes a `;`-separated list of directories —
+Android paths never contain `;` — and `loadMods()` scans each in turn, skipping
+ones that do not exist yet.
+
+### Notes
+
+- `getExternalStoragePath()` / `getExternalFilesPath()` still answer the app's
+  external files dir, not the save root: those are the "external storage"
+  queries, and pointing them at a subfolder of the same volume would be a lie
+  the engine could trip over.
+- The game's `getCacheStoragePath()` is left as `cacheDir`; caches are not
+  saves and are safe to lose.
