@@ -518,6 +518,9 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
             }
             NKH_LOGE("OpenFile('%s'): mod supplies it but the object could not "
                      "be built", p.c_str());
+        } else {
+            NKH_LOGW("OpenFile('%s'): not in vanilla and no mod supplies it; "
+                     "returning null", p.c_str());
         }
         return result;
     }
