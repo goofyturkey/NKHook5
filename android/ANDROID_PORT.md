@@ -721,6 +721,18 @@ The class-name strings present in the binary are exactly: `MainActivity`,
 `PlayServicesInterface$PlayerDetails`, `IronSourceInterface`, `NKAttribution`,
 `Notifications`.
 
+`NKAttribution` is resolved by `nk_udid.cpp`, whose wrapper caches the class in
+a global and resolves three methods by name+signature: `hasInfo ()Z`
+(v7a `0x5d0a76` / arm64 `0x8a209c`), `getAppSetId ()Ljava/lang/String;`
+(v7a `0x5d0b04` / arm64 `0x8a2138`) and `requestAppSetID ()V`
+(v7a `0x5d09fe` / arm64 `0x8a2008`). `hasInfo` was missing from the Java shell,
+so `GetMethodID` threw `NoSuchMethodError`; the wrapper does not clear the
+pending exception, and the engine's next JNI call turned it into a fatal
+CheckJNI abort. On device this appeared as a flood of
+`NoSuchMethodError: no non-static method
+"Lcom/ninjakiwi/NKAttribution;.hasInfo()Z"` immediately before a SIGSEGV in
+`libnative.so` when a mod-modified area was opened.
+
 ### 7.9 Licensing: the state machine and the spoof
 
 `CGoogleLicensing` is the engine's licence state machine. Its two named

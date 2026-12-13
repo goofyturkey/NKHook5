@@ -264,12 +264,28 @@ class PlayServicesInterface {
     }
 }
 
-/** Attribution / install tracking. */
+/**
+ * Attribution / install tracking.
+ *
+ * The engine's `NKAttribution` wrapper (`nk_udid.cpp`) resolves three methods
+ * on this class by name+signature and calls them during start-up. A miss throws
+ * `NoSuchMethodError`, and because the wrapper never clears it the engine's next
+ * JNI call trips CheckJNI — on device this surfaced as a flood of
+ * `NoSuchMethodError: no non-static method
+ * "Lcom/ninjakiwi/NKAttribution;.hasInfo()Z"` immediately before a SIGSEGV in
+ * `libnative.so`. All three are load-bearing.
+ */
 class NKAttribution {
-    /** `()Ljava/lang/String;` — recovered up-call @`0x5d0b04`. */
+    /**
+     * `()Z` — recovered up-call: v7a `0x5d0a76`, arm64 `0x8a209c`. The engine
+     * asks whether the attribution object has data before requesting the id.
+     */
+    fun hasInfo(): Boolean = false
+
+    /** `()Ljava/lang/String;` — recovered up-call: v7a `0x5d0b04`, arm64 `0x8a2138`. */
     fun getAppSetId(): String = ""
 
-    /** `()V` — recovered up-call @`0x5d09fe`. */
+    /** `()V` — recovered up-call: v7a `0x5d09fe`, arm64 `0x8a2008`. */
     fun requestAppSetID() { /* no-op */ }
 
     fun start() { /* no-op */ }
