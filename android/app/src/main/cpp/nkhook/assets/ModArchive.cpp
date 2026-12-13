@@ -31,8 +31,13 @@ bool ModArchive::OpenRead(const fs::path& modPath, const std::string& password) 
                  modPath.string().c_str());
         info.Initialize(nlohmann::json{{"name", modPath.stem().string()}});
     }
+    const auto& entries = archive.GetEntries();
     NKH_LOGI("mod: opened '%s' (%zu entries)", info.GetName().c_str(),
-             archive.GetEntries().size());
+             entries.size());
+    // The entry names are what AssetServer::Find matches against, so log them
+    // while diagnosing "the mod is loaded but none of its files are found".
+    for (std::size_t i = 0; i < entries.size() && i < 30; ++i)
+        NKH_LOGI("  mod entry[%zu] = '%s'", i, entries[i].c_str());
     return true;
 }
 

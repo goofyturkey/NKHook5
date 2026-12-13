@@ -404,8 +404,17 @@ void bootstrapExtensions(assets::AssetServer* server) {
     auto& em = ExtensionManager::get();
 
     for (auto* ext : em.GetCustomDocuments()) {
-        auto asset = server->Serve(ext->GetTarget(), readVanilla(ext->GetTarget()));
-        if (!asset) continue;
+        auto vanilla = readVanilla(ext->GetTarget());
+        auto asset = server->Serve(ext->GetTarget(), vanilla);
+        if (!asset) {
+            NKH_LOGW("bootstrap '%s': no asset for %s (vanilla %zu bytes)",
+                     ext->GetName().c_str(), ext->GetTarget().c_str(),
+                     vanilla.size());
+            continue;
+        }
+        NKH_LOGI("bootstrap '%s': %s -> %zu bytes (vanilla %zu)",
+                 ext->GetName().c_str(), ext->GetTarget().c_str(),
+                 asset->GetData().size(), vanilla.size());
         ext->UseData(asset->GetData().data(), asset->GetData().size());
     }
 
