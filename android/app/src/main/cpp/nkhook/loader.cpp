@@ -100,22 +100,29 @@ AAsset* g_jetAsset = nullptr;
 //
 // The layout follows the pointer width, so each ABI predicts its own offsets:
 //   arm64 (64-bit pointers/size_t, libc++ std::string)
-//          0x00 vptr | 0x08 fileContent | 0x10 FileReadResult (0x20)
-//          0x30 fileSize | 0x38 nfw::string filePath      sizeof 0x50
+//          0x00 vptr | 0x08 fileContent | 0x10 FileReadResult (0x10)
+//          0x20 fileSize | 0x28 nfw::string filePath      sizeof 0x40
 //   armv7 (ILP32, same as x86)
 //          0x00 vptr | 0x04 fileContent | 0x08 FileReadResult (0x08)
 //          0x18 fileSize | 0x1C nfw::string filePath      sizeof 0x38
 //
+// The arm64 offsets were recovered from the binary, not guessed from x86: the
+// CUnzippedFile constructor (`0x88528c`) mallocs 0x40, stores the content
+// pointer at +0x08 and a u32 at +0x20, and the destructor (`0x8853e0`) reads
+// the filePath heap flag at +0x28 and its data pointer at +0x38. `vf7`
+// (`0x8854ac`) reads the size as `ldrsw x21,[x0,#0x20]`. The earlier 0x30/0x38
+// prediction was wrong and made the merge write the length over the filePath
+// header, corrupting the object.
+//
 // The predicted offsets are tried first; the scan is the fallback for a build
 // that packs the struct differently. See ANDROID_PORT.md §7.
-// Keyed on pointer width rather than architecture: the class layout is the
-// Windows x86 one widened to 64-bit pointers, so LP64 and ILP32 each get their
-// own prediction.
+// Keyed on pointer width rather than architecture: LP64 and ILP32 each get
+// their own prediction.
 #if defined(__LP64__)
 constexpr int kPredictedContentOff = 0x08;
-constexpr int kPredictedSizeOff = 0x30;
-constexpr int kPredictedPathOff = 0x38;
-constexpr std::size_t kPredictedObjectSize = 0x50;
+constexpr int kPredictedSizeOff = 0x20;
+constexpr int kPredictedPathOff = 0x28;
+constexpr std::size_t kPredictedObjectSize = 0x40;
 #else
 // ILP32: identical to the Windows x86 layout.
 constexpr int kPredictedContentOff = 0x04;
