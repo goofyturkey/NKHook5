@@ -8,6 +8,8 @@ void JsonExtension::UseData(void* content, std::size_t contentLen) {
     std::string str(static_cast<char*>(content), contentLen);
     try {
         auto json = nlohmann::json::parse(str, nullptr, true, true);
+        NKH_LOGD("[%s] served %zu bytes, json type %s", GetName().c_str(),
+                 contentLen, json.type_name());
         UseJsonData(json);
     } catch (const std::exception& ex) {
         NKH_LOGE("JsonExtension '%s': %s", GetName().c_str(), ex.what());

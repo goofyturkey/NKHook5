@@ -491,6 +491,13 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
     recordFileCall(0, p, policy, result);
     if (trace) NKH_LOGD("OpenFile #%d original -> %p", g_openCalls, result);
 
+    // Everything below is our own code, called from the game through a C
+    // callback. An exception that escapes the callback lands in the game's
+    // terminate handler and takes the process down with no report of which
+    // asset was being served; catch it here and fall back to whatever the
+    // game's own OpenFile returned.
+    try {
+
     // A result that is not an object in libnative is not a file. Returning it
     // is what crashes the game; null is a value the game already handles for
     // "not found", so substitute that and say so.
@@ -511,9 +518,18 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
             void* obj = makeUnzippedFile(p, served->GetData().data(),
                                          served->GetData().size());
             if (obj) {
+                auto* bytes = static_cast<std::uint8_t*>(obj);
                 NKH_LOGD("OpenFile('%s'): not in vanilla, built a "
-                         "CUnzippedFile from %zu mod bytes",
-                         p.c_str(), served->GetData().size());
+                         "CUnzippedFile from %zu mod bytes (obj=%p "
+                         "vtable=%p content=%p size=%u pathOff=%d "
+                         "objectSize=%zu)",
+                         p.c_str(), served->GetData().size(), obj,
+                         *reinterpret_cast<void* const*>(bytes),
+                         *reinterpret_cast<void* const*>(
+                             bytes + g_layout.contentOff),
+                         *reinterpret_cast<std::uint32_t const*>(
+                             bytes + g_layout.sizeOff),
+                         g_layout.pathOff, g_layout.objectSize);
                 return obj;
             }
             NKH_LOGE("OpenFile('%s'): mod supplies it but the object could not "
@@ -557,6 +573,14 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
 
     NKH_LOGD("served %s (%zu bytes, merged)", p.c_str(), data.size());
     return result;
+
+    } catch (const std::exception& ex) {
+        NKH_LOGE("OpenFile('%s'): exception while serving: %s",
+                 p.c_str(), ex.what());
+    } catch (...) {
+        NKH_LOGE("OpenFile('%s'): unknown exception while serving", p.c_str());
+    }
+    return result;
 }
 
 bool fileExistsHook(void* self, const std::string* path, const void* policy,
@@ -569,9 +593,16 @@ bool fileExistsHook(void* self, const std::string* path, const void* policy,
                  path ? path->c_str() : "(null)");
     loadMods();
     std::string p = path ? *path : "";
-    if (!p.empty() && assets::AssetServer::GetServer()->Has(p)) {
-        recordFileCall(1, p, policy, reinterpret_cast<void*>(1));
-        return true;
+    try {
+        if (!p.empty() && assets::AssetServer::GetServer()->Has(p)) {
+            recordFileCall(1, p, policy, reinterpret_cast<void*>(1));
+            return true;
+        }
+    } catch (const std::exception& ex) {
+        NKH_LOGE("FileExists('%s'): exception while serving: %s",
+                 p.c_str(), ex.what());
+    } catch (...) {
+        NKH_LOGE("FileExists('%s'): unknown exception while serving", p.c_str());
     }
     bool exists = g_origFileExists(self, path, policy, extra);
     recordFileCall(1, p, policy, reinterpret_cast<void*>(exists ? 1 : 0));
