@@ -20,6 +20,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <mutex>
+#include <new>
 #include <vector>
 
 namespace nkhook {
@@ -124,11 +125,14 @@ constexpr int kPredictedSizeOff = 0x20;
 constexpr int kPredictedPathOff = 0x28;
 constexpr std::size_t kPredictedObjectSize = 0x40;
 #else
-// ILP32: identical to the Windows x86 layout.
+// ILP32: the same shape, but the game's libc++ string is 12 bytes (not the 24
+// MSVC gives the Windows build), so the object is 0x28, not 0x38. Recovered
+// from `CZipFile::LoadFrom`: `movs r0, #0x28; bl operator new`, then the
+// vtable at +0x00, content at +0x04, size at +0x18, string at +0x1c.
 constexpr int kPredictedContentOff = 0x04;
 constexpr int kPredictedSizeOff = 0x18;
 constexpr int kPredictedPathOff = 0x1C;
-constexpr std::size_t kPredictedObjectSize = 0x38;
+constexpr std::size_t kPredictedObjectSize = 0x28;
 #endif
 
 struct UnzippedLayout {
@@ -165,6 +169,55 @@ bool plausibleFileObject(const void* p) {
     std::uintptr_t vtable = 0;
     std::memcpy(&vtable, p, sizeof(vtable));
     return vtable >= g_native.base && vtable < g_native.base + g_native.size;
+}
+
+// --- mod-added (brand new) files -----------------------------------------
+// A mod can add a file that BTD5.jet does not contain. The game's OpenFile
+// returns null for those, and its caller is not always ready for null: on
+// device the game aborted as soon as the Specialty Shop asked for the mod's
+// new `Assets/JSON/SpecialtyDefinitions/AllInOne.json`. The Windows port lets
+// `CZipFile::LoadFrom` build the object; the game's constructor is not
+// labelled, so build it here with the layout recovered above. The game's own
+// destructor then frees `fileContent` (and the string) exactly as it would for
+// an object it had made itself.
+void* makeUnzippedFile(const std::string& path, const std::uint8_t* data,
+                       std::size_t len) {
+    if (!g_layout.valid) {
+        g_layout.contentOff = kPredictedContentOff;
+        g_layout.sizeOff = kPredictedSizeOff;
+        g_layout.pathOff = kPredictedPathOff;
+        g_layout.objectSize = kPredictedObjectSize;
+    }
+
+    auto* obj = static_cast<std::uint8_t*>(calloc(1, g_layout.objectSize));
+    if (!obj) return nullptr;
+
+    void* vtable =
+        reinterpret_cast<void*>(g_native.base + sig::CUnzippedFile_VTABLE);
+    std::memcpy(obj, &vtable, sizeof(vtable));
+
+    void* copy = malloc(len ? len : 1);
+    if (!copy) {
+        free(obj);
+        return nullptr;
+    }
+    if (len) std::memcpy(copy, data, len);
+    std::memcpy(obj + g_layout.contentOff, &copy, sizeof(copy));
+
+    std::uint32_t size = static_cast<std::uint32_t>(len);
+    std::memcpy(obj + g_layout.sizeOff, &size, sizeof(size));
+
+    // filePath. The game constructs a nfw::string here and ours has the same
+    // libc++ layout (the allocator is stateless), so the bytes match. If this
+    // build's string ever grows past the space the game left for it, leave the
+    // field zeroed instead: a zeroed string is the short form, and the game's
+    // destructor then frees nothing.
+    if (g_layout.pathOff >= 0 &&
+        sizeof(std::string) <=
+            g_layout.objectSize - static_cast<std::size_t>(g_layout.pathOff)) {
+        new (obj + g_layout.pathOff) std::string(path);
+    }
+    return obj;
 }
 
 // Is `p` readable for `len` bytes? Cheap guard against wild pointers.
@@ -451,8 +504,21 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
     if (p.empty()) return result;
 
     if (!result) {
-        // Not in vanilla: serve purely from mods (best effort; needs a
-        // constructed CUnzippedFile, see ANDROID_PORT.md).
+        // Not in vanilla: the mod added this file. Serve it by building the
+        // CUnzippedFile the game would have built (see makeUnzippedFile).
+        auto served = assets::AssetServer::GetServer()->Serve(p, readVanilla(p));
+        if (served && !served->GetData().empty()) {
+            void* obj = makeUnzippedFile(p, served->GetData().data(),
+                                         served->GetData().size());
+            if (obj) {
+                NKH_LOGD("OpenFile('%s'): not in vanilla, built a "
+                         "CUnzippedFile from %zu mod bytes",
+                         p.c_str(), served->GetData().size());
+                return obj;
+            }
+            NKH_LOGE("OpenFile('%s'): mod supplies it but the object could not "
+                     "be built", p.c_str());
+        }
         return result;
     }
 

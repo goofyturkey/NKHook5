@@ -844,19 +844,21 @@ debugger.
   rather than reflected. JSON merging is complete.
 - `StatusDefinitionsExt` is a stand-in: the class does not exist in the
   NKHook5 tree, so `LoadAssets.cpp`'s status-flag bootstrap is approximated.
-- Mod *new* files (not present in `BTD5.jet`) are not served yet: the hook only
-  rewrites an existing vanilla `CUnzippedFile`. Serving a brand-new file needs
-  the `CUnzippedFile` constructor, which the database does not label. Two ways
-  forward, in order of preference:
-  1. Find the constructor by scanning `libnative.so` for an `ADRP`+`ADD` pair
-     that materialises `base + 0xb36de0` (the `CUnzippedFile` vtable) — a
-     constructor stores its vtable into `this`. `elf_util.hpp` already exposes
-     `findVtableReference()` for exactly this; the missing piece is recovering
-     the enclosing function's entry point from the instruction pair.
-  2. If the constructor cannot be recovered, fabricate the object: `calloc` a
-     buffer of the predicted size, store `base + 0xb36de0` in slot 0, and fill
-     `fileContent`/`fileSize` at the offsets from §7.2. This works only if the
-     game's destructor `free`s `fileContent` and does not touch the
-     `nfw::string filePath` — verify on device before relying on it.
+- Mod *new* files (not present in `BTD5.jet`) are served by fabricating the
+  `CUnzippedFile` (`makeUnzippedFile` in `loader.cpp`). The game's constructor
+  is not labelled, but `CZipFile::LoadFrom` shows the shape: `operator new`
+  with the object size, vtable at `+0x00`, content at `+0x04`/`+0x08`, size at
+  `+0x18`/`+0x20`, and a `nfw::string` constructed at `+0x1c`/`+0x28`. The
+  object size is **0x28 on ILP32** (not the 0x38 the Windows class has — the
+  game's libc++ string is 12 bytes there, not MSVC's 24) and 0x40 on LP64. Our
+  `std::string` has the same libc++ layout, so the game's destructor interprets
+  the field correctly; if a future toolchain grows the string past the space
+  the game reserved, the field is left zeroed (short form, nothing freed)
+  rather than overflowing the allocation.
+- The constructor itself was *not* recovered, so the fabricated object is
+  built field-by-field rather than by calling game code. If a mod-added file
+  ever misbehaves, the first thing to check is the `filePath` string: find the
+  constructor by scanning for a function that stores `base + 0xb36de0`/`base +
+  0x827c20` into `[r0]` and call it instead.
 - The Windows tree is itself incomplete (`StatusDefinitionsExt` missing, several
   patches commented out); this port mirrors its intent, not its bugs.
