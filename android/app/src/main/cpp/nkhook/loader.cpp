@@ -728,6 +728,11 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
     memcpy(obj + g_layout.sizeOff, &len, sizeof(len));
 
     NKH_LOGD("served %s (%zu bytes, merged)", p.c_str(), data.size());
+    // XML is the class the .rxml path exists for, and a logcat capture drops
+    // DEBUG lines -- so repeat the outcome at INFO for it.
+    if (p.ends_with(".xml") || p.ends_with(".rxml"))
+        NKH_LOGI("OpenFile(XML) '%s': served %zu bytes (was %zu vanilla)",
+                 p.c_str(), data.size(), vanilla.size());
     return result;
 
     } catch (const std::exception& ex) {
