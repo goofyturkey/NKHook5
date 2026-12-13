@@ -845,8 +845,18 @@ debugger.
 
 ## 8. Fidelity notes / known simplifications
 
-- `ServeXML` does not port `ReflectedDocument`; XML mods are passed through
-  rather than reflected. JSON merging is complete.
+- `ServeXML` ports `ReflectedDocument` (`util/Xml/ReflectedDocument.cpp`):
+  the mod's `.xml` (or vanilla, if the mod has none) is parsed with rapidxml,
+  every same-named `.rxml` is applied to it, and the re-serialised document is
+  handed back. `rapidxml 1.13` is vendored under
+  `nkhook/thirdparty/rapidxml-1.13` (copied from `Common/thirdparty`) so the
+  Android project stays self-contained. Include `rapidxml_ext.hpp`, not
+  `rapidxml_print.hpp`: the stock print header relies on MSVC's later template
+  lookup and does not compile on GCC/Clang without the forward declarations
+  `rapidxml_ext.hpp` adds.
+- rapidxml's `parse<0>` parses **in place**, so the document is copied into a
+  mutable, null-terminated buffer first. `rapidxml::print(…, doc, 0)` is used
+  for output, which keeps the indenting the Windows build produces.
 - `StatusDefinitionsExt` is a stand-in: the class does not exist in the
   NKHook5 tree, so `LoadAssets.cpp`'s status-flag bootstrap is approximated.
 - Mod *new* files (not present in `BTD5.jet`) are served by fabricating the

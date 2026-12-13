@@ -112,6 +112,7 @@ add_library(nkhook SHARED
     nkhook/util/Glob.cpp
     nkhook/util/MergedDocument.cpp
     nkhook/util/FlagManager.cpp
+    nkhook/util/Xml/ReflectedDocument.cpp
     nkhook/extensions/Extensions.cpp
     nkhook/assets/Asset.cpp
     nkhook/assets/ModInfo.cpp
@@ -126,6 +127,9 @@ add_library(nkhook SHARED
 
 target_include_directories(nkhook PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    # rapidxml 1.13, vendored from Common/thirdparty so the Android project
+    # stays self-contained. Header-only; used by the .rxml reflection pass.
+    ${CMAKE_CURRENT_SOURCE_DIR}/nkhook/thirdparty/rapidxml-1.13
 )
 
 target_link_libraries(nkhook PRIVATE
