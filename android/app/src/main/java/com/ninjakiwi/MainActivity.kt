@@ -58,6 +58,17 @@ class MainActivity : Activity() {
 
     private var surfaceView: SurfaceView? = null
     private var surfaceReady = false
+
+    /**
+     * True once `nativeLoad` has run for this activity instance.
+     *
+     * `nativeLoad` is the one-time engine/data initialisation (it takes the
+     * activity and the AssetManager, not a surface). It must not run again when
+     * the surface is recreated, which is what happens every time the user
+     * leaves the app and comes back.
+     */
+    private var engineLoaded = false
+
     @Volatile private var stopFrameLoop = false
     @Volatile private var frameLoopActive = false
     private var frameCount = 0L
@@ -164,14 +175,28 @@ class MainActivity : Activity() {
         sv.holder.setFormat(PixelFormat.TRANSLUCENT)
         sv.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
-                // nativeLoad's second argument must be an AssetManager, not the
-                // activity: libnative feeds it straight to
-                // AAssetManager_fromJava, which reads AssetManager.mObject. It
-                // has to be the *game's* AssetManager (reflected by GameLoader),
-                // otherwise the engine cannot open Assets/BTD5.jet.
-                val am = com.nkhook.android.GameLoader.gameAssetManager() ?: assets
-                com.nkhook.android.JavaTrace.log("surfaceCreated: nativeLoad")
-                nativeLoad(this@MainActivity, am)
+                // The surface being (re)created is *not* the event that should
+                // load the engine: nativeLoad does the whole data
+                // initialisation, and running it again on every return from the
+                // background left the engine holding a surface that no longer
+                // existed -- a black screen with a live but blind frame loop.
+                // The surface itself is handed over in surfaceChanged.
+                if (!engineLoaded) {
+                    // nativeLoad's second argument must be an AssetManager, not
+                    // the activity: libnative feeds it straight to
+                    // AAssetManager_fromJava, which reads AssetManager.mObject.
+                    // It has to be the *game's* AssetManager (reflected by
+                    // GameLoader), otherwise the engine cannot open BTD5.jet.
+                    val am =
+                        com.nkhook.android.GameLoader.gameAssetManager() ?: assets
+                    com.nkhook.android.JavaTrace.log("surfaceCreated: nativeLoad")
+                    nativeLoad(this@MainActivity, am)
+                    engineLoaded = true
+                } else {
+                    com.nkhook.android.JavaTrace.log(
+                        "surfaceCreated: reusing the loaded engine"
+                    )
+                }
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
@@ -188,6 +213,13 @@ class MainActivity : Activity() {
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                // Without clearing the flag the next surfaceChanged takes the
+                // "already ready" branch and only resizes, so the engine keeps
+                // presenting to the surface that was just destroyed -- the
+                // screen stays black and touches go nowhere.
+                surfaceReady = false
+                haltFrameLoop()
+                com.nkhook.android.JavaTrace.log("surfaceDestroyed")
                 nativeSurfaceDestroyed()
             }
         })
@@ -227,7 +259,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        stopFrameLoop = true
+        haltFrameLoop()
         nativePause()
     }
 
@@ -236,13 +268,25 @@ class MainActivity : Activity() {
      * and presents in one call. The original activity scheduled it on
      * Choreographer; with no caller the engine never leaves its init path and
      * the window stays black.
+     *
+     * The callback is tracked so [haltFrameLoop] can cancel it. That matters:
+     * Choreographer queues a callback, and `onPause` setting a flag alone left
+     * a window where `onResume` arrived before the queued callback ran. It then
+     * saw `frameLoopActive == true`, returned early without clearing the stop
+     * flag, and the queued callback went on to kill the loop -- after which
+     * nothing ever restarted it and the screen stayed black.
      */
+    private var pendingFrameCallback: Choreographer.FrameCallback? = null
+
     private fun startFrameLoop() {
+        // Clear any stale stop request first: a previous pause may have set it
+        // after the last callback ran, and this resume must not inherit it.
+        stopFrameLoop = false
         if (frameLoopActive) return
         frameLoopActive = true
-        stopFrameLoop = false
-        Choreographer.getInstance().postFrameCallback(object : Choreographer.FrameCallback {
+        val cb = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
+                pendingFrameCallback = null
                 if (!surfaceReady || stopFrameLoop) {
                     frameLoopActive = false
                     return
@@ -261,8 +305,18 @@ class MainActivity : Activity() {
                     com.nkhook.android.JavaTrace.log("tick frame $frameCount")
                 }
                 Choreographer.getInstance().postFrameCallback(this)
+                pendingFrameCallback = this
             }
-        })
+        }
+        pendingFrameCallback = cb
+        Choreographer.getInstance().postFrameCallback(cb)
+    }
+
+    private fun haltFrameLoop() {
+        stopFrameLoop = true
+        pendingFrameCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        pendingFrameCallback = null
+        frameLoopActive = false
     }
 
     override fun onResume() {
@@ -272,7 +326,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        stopFrameLoop = true
+        haltFrameLoop()
         nativeUnload()
         super.onDestroy()
     }

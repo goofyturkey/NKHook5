@@ -843,6 +843,32 @@ dumps the last 48 `OpenFile`/`FileExists` calls — path, policy and raw return
 value — so a fault of this shape can be attributed to a call without a device
 debugger.
 
+### 7.11 Black screen after leaving and returning
+
+Symptom: pressing home (or switching apps) and coming back leaves a black
+screen; touches do nothing, but the process is alive.
+
+Two independent defects in `com.ninjakiwi.MainActivity`, both on the
+pause/resume path:
+
+1. **`surfaceReady` was never cleared.** `surfaceDestroyed()` only called
+   `nativeSurfaceDestroyed()`; the next `surfaceChanged()` therefore took the
+   "already ready" branch and issued only `nativeResize(w, h)`. The engine kept
+   presenting to the surface that had just been destroyed.
+2. **A stale stop flag could kill the frame loop for good.** `startFrameLoop()`
+   did `if (frameLoopActive) return` *before* clearing `stopFrameLoop`.
+   `onPause` sets the flag and `onResume` calls `startFrameLoop()`; if the
+   Choreographer callback queued by the previous resume had not run yet,
+   `frameLoopActive` was still true, so `onResume` returned early and left the
+   stop flag set. The queued callback then ran, saw the flag, and killed the
+   loop without re-posting -- and nothing ever started it again.
+
+`nativeLoad` is now also guarded by `engineLoaded`: it is the one-time data
+initialisation (it takes the activity and the AssetManager, not a surface), and
+running it again on every surface recreation re-ran the whole load against a
+dead surface. `haltFrameLoop()` cancels the queued Choreographer callback via
+`removeFrameCallback`, so the loop state is deterministic across a pause/resume.
+
 ## 8. Fidelity notes / known simplifications
 
 - `ServeXML` ports `ReflectedDocument` (`util/Xml/ReflectedDocument.cpp`):
