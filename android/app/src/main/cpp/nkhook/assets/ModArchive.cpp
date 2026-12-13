@@ -38,6 +38,16 @@ bool ModArchive::OpenRead(const fs::path& modPath, const std::string& password) 
     // while diagnosing "the mod is loaded but none of its files are found".
     for (std::size_t i = 0; i < entries.size() && i < 30; ++i)
         NKH_LOGI("  mod entry[%zu] = '%s'", i, entries[i].c_str());
+    // Text is the .xml/.rxml pair under Assets/Loc; call it out separately
+    // because a mod that ships them under a different root or extension looks
+    // exactly like "the mod loads but its text does not".
+    std::size_t locEntries = 0;
+    for (const auto& e : entries)
+        if (e.find("Loc/") != std::string::npos ||
+            e.ends_with(".xml") || e.ends_with(".rxml"))
+            ++locEntries;
+    NKH_LOGI("mod: %s carries %zu Loc/.xml/.rxml entries",
+             info.GetName().c_str(), locEntries);
     return true;
 }
 

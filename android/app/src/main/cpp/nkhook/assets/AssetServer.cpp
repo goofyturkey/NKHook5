@@ -152,6 +152,9 @@ std::shared_ptr<Asset> AssetServer::ServeXML(const fs::path& assetPath,
         // Nothing to patch (no vanilla .xml and no mod .xml). A bare .rxml is
         // not a document on its own, so serve it as a plain asset rather than
         // feeding the game an empty string.
+        NKH_LOGW("AssetServer: %s has no vanilla .xml and no mod .xml; "
+                 "nothing to reflect a .rxml onto",
+                 assetPath.string().c_str());
         return ServeGeneric(assetPath, vanilla);
     }
 

@@ -500,6 +500,17 @@ void* openFileHook(void* self, const std::string* path, const void* policy, int 
     recordFileCall(0, p, policy, result);
     if (trace) NKH_LOGD("OpenFile #%d original -> %p", g_openCalls, result);
 
+    // Localisation lives in Assets/Loc/*.xml, which is exactly the file class
+    // the .rxml patch path exists for. Those requests are rare enough that it
+    // is worth always logging them: if they never appear, the game loaded its
+    // text before the hooks were installed (or through another API), and no
+    // amount of ServeXML work will change that.
+    const bool isXmlPath = p.ends_with(".xml") || p.ends_with(".rxml") ||
+                           p.find("Loc/") != std::string::npos;
+    if (isXmlPath)
+        NKH_LOGI("OpenFile(XML) #%d: %s -> %p (policy %p)", g_openCalls,
+                 p.c_str(), result, policy);
+
     // Everything below is our own code, called from the game through a C
     // callback. An exception that escapes the callback lands in the game's
     // terminate handler and takes the process down with no report of which
