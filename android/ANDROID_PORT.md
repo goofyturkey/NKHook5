@@ -373,11 +373,16 @@ Order of likelihood for first-run failure:
          0x18 fileSize | 0x1C nfw::string filePath            sizeof 0x38
    ```
 
-   Widening to 64-bit pointers (8-byte pointers/`size_t`, libc++ `std::string`,
-   empty `IFile` base) predicts `fileContent = 0x08`, `fileSize = 0x30`,
-   `filePath = 0x38`, `sizeof ≈ 0x50`. The 32-bit build keeps the Windows
-   ILP32 layout exactly: `fileContent = 0x04`, `fileSize = 0x18`,
-   `filePath = 0x1C`, `sizeof = 0x38`. The selection is `#if defined(__LP64__)`
+   The binary's layout was recovered from the code, not predicted: the arm64
+   `CUnzippedFile` constructor allocates 0x40, stores the content pointer at
+   +0x08 and the size at +0x20, and the destructor reads the string flag at
+   +0x28 and its heap pointer at +0x38; v7a `CZipFile::LoadFrom` allocates
+   0x28, stores content at +0x04 and size at +0x18, and constructs the string
+   at +0x1c. So arm64 is `content 0x08, size 0x20, path 0x28, sizeof 0x40`
+   (the Windows `0x08/0x30/0x38/0x50` prediction is wrong) and ILP32 is
+   `content 0x04, size 0x18, path 0x1C, sizeof 0x28` (not the Windows 0x38 —
+   the game's libc++ `std::string` is 12 bytes on ILP32, not MSVC's 24). The
+   selection is `#if defined(__LP64__)`
    in `loader.cpp`. `probeLayout()` tries the prediction first and logs
    `predicted offsets confirmed`; if it logs `predicted offsets FAILED` it
    fell back to scanning the object for a pointer to the vanilla bytes paired
