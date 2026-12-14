@@ -174,3 +174,10 @@ target_link_libraries(devkit PRIVATE
     binpack
     ZipLib
 )
+
+# SpriteExtract.cpp calls omp_* directly and three files use
+# #pragma omp parallel for; the desktop build enables this with MSVC's
+# /openmp (root CMakeLists). -fopenmp makes the NDK link its bundled
+# libomp and actually honour the pragmas.
+target_compile_options(devkit PRIVATE -fopenmp)
+target_link_options(devkit PRIVATE -fopenmp)
