@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -32,6 +31,15 @@ class MainActivity : Activity() {
 
     /** Runtime-permission request code for shared-storage access (API <= 29). */
     private val reqStorage = 4702
+
+    /** Refresh presses since the launcher started; 10 unlocks the log buttons. */
+    private var refreshTaps = 0
+
+    /** How many Refresh presses reveal the log controls. */
+    private val kRefreshTapsForDiagnostics = 10
+
+    private var logPanel: LinearLayout? = null
+    private var safeModeButton: Button? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,7 +118,20 @@ class MainActivity : Activity() {
 
         root.addView(Button(this).apply {
             text = "Refresh"
-            setOnClickListener { refresh() }
+            setOnClickListener {
+                // The log buttons are hidden until Refresh has been pressed
+                // ten times: they are diagnostics, and the launcher should not
+                // open looking like a log viewer.
+                if (++refreshTaps < kRefreshTapsForDiagnostics) {
+                    if (refreshTaps == kRefreshTapsForDiagnostics - 1)
+                        Toast.makeText(
+                            this@MainActivity, "One more…", Toast.LENGTH_SHORT
+                        ).show()
+                } else {
+                    showLogPanel()
+                }
+                refresh()
+            }
         })
 
         root.addView(TextView(this).apply {
@@ -120,32 +141,45 @@ class MainActivity : Activity() {
             setPadding(0, dp(16), 0, dp(4))
         })
 
-        root.addView(CheckBox(this).apply {
-            text = "Enable mod hooks"
-            isChecked = LauncherSettings.hookEnabled(this@MainActivity)
-            setOnCheckedChangeListener { _, checked ->
-                LauncherSettings.setHookEnabled(this@MainActivity, checked)
-                statusText.text = if (checked) "Hooks enabled."
-                else "Hooks disabled: the game will run unmodified, so a crash " +
-                     "then means the rehost itself is at fault, not a hook."
+        // "Enable mod hooks" was a checkbox; a button reads better and makes
+        // the safe state (hooks off) the label rather than the absence of a
+        // tick.
+        val safeButton = Button(this).apply {
+            text = safeModeLabel()
+            setOnClickListener {
+                val hooksNowEnabled = !LauncherSettings.hookEnabled(this@MainActivity)
+                LauncherSettings.setHookEnabled(this@MainActivity, hooksNowEnabled)
+                safeModeButton?.text = safeModeLabel()
+                statusText.text = if (hooksNowEnabled) {
+                    "Hooks enabled."
+                } else {
+                    "Safe mode: the game will run unmodified, so a crash then " +
+                        "means the rehost itself is at fault, not a hook."
+                }
             }
-        })
+        }
+        safeModeButton = safeButton
+        root.addView(safeButton)
 
-        root.addView(Button(this).apply {
+        // The log controls live in their own container so the whole group can
+        // be hidden until the Refresh tap count unlocks it.
+        logPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        logPanel!!.addView(Button(this).apply {
             text = "View log"
             setOnClickListener {
                 LogViewer.show(this@MainActivity, GameLoader.logFile(this@MainActivity))
             }
         })
-
-        root.addView(Button(this).apply {
+        logPanel!!.addView(Button(this).apply {
             text = "View Java trace"
             setOnClickListener {
                 LogViewer.show(this@MainActivity, JavaTrace.file(this@MainActivity))
             }
         })
-
-        root.addView(Button(this).apply {
+        logPanel!!.addView(Button(this).apply {
             text = "Save log to Downloads"
             setOnClickListener {
                 // Activity overload: on API <= 28 it requests the storage
@@ -155,8 +189,7 @@ class MainActivity : Activity() {
                 )
             }
         })
-
-        root.addView(Button(this).apply {
+        logPanel!!.addView(Button(this).apply {
             text = "Save Java trace to Downloads"
             setOnClickListener {
                 LogViewer.saveToDownloads(
@@ -164,8 +197,7 @@ class MainActivity : Activity() {
                 )
             }
         })
-
-        root.addView(Button(this).apply {
+        logPanel!!.addView(Button(this).apply {
             text = "Capture logcat"
             setOnClickListener {
                 Logcat.capture(this@MainActivity, force = true)
@@ -174,8 +206,7 @@ class MainActivity : Activity() {
                 ).show()
             }
         })
-
-        root.addView(Button(this).apply {
+        logPanel!!.addView(Button(this).apply {
             text = "View logcat"
             setOnClickListener {
                 LogViewer.show(
@@ -183,12 +214,12 @@ class MainActivity : Activity() {
                 )
             }
         })
-
-        root.addView(TextView(this).apply {
+        logPanel!!.addView(TextView(this).apply {
             text = "Log file: ${GameLoader.logFile(this@MainActivity).absolutePath}\n" +
                    "Open it with View log (long-press the text to copy), or save a\n" +
                    "copy to Downloads. After a crash it records the faulting address."
         })
+        root.addView(logPanel!!)
 
         // The page is a single scrolling column: the launcher has more content
         // than a phone screen holds (status, storage, every mod, then the
@@ -268,6 +299,19 @@ class MainActivity : Activity() {
                 setPadding(0, dp(8), 0, dp(8))
             })
         }
+    }
+
+    /** "Safe mode" is the inverted form of the old "Enable mod hooks" tick. */
+    private fun safeModeLabel(): String =
+        if (LauncherSettings.hookEnabled(this)) "Safe mode: OFF"
+        else "Safe mode: ON"
+
+    /** Reveals the log controls once Refresh has been pressed enough times. */
+    private fun showLogPanel() {
+        val panel = logPanel ?: return
+        if (panel.visibility == View.VISIBLE) return
+        panel.visibility = View.VISIBLE
+        Toast.makeText(this, "Diagnostics unlocked", Toast.LENGTH_SHORT).show()
     }
 
     /**

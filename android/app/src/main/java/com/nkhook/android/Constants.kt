@@ -24,10 +24,13 @@ object Constants {
 
     /**
      * Extensions the launcher picks up. `.zip` is an alias for the same
-     * container, and `.jet` is Ninja Kiwi's encrypted archive -- the DevKit can
-     * package a mod as one, so a mod author can hand it over directly.
+     * container as `.nkh`.
+     *
+     * `.jet` is deliberately absent: that is Ninja Kiwi's own encrypted archive
+     * (what the game ships its data in), not a mod format. Treating one as a mod
+     * would load a whole second copy of the game's assets.
      */
-    val MOD_EXTENSIONS = listOf(MOD_EXTENSION, "zip", "jet")
+    val MOD_EXTENSIONS = listOf(MOD_EXTENSION, "zip")
 
     /** Asset paths the engine reads relative to the APK assets root. */
     const val JET_PATH = "Assets/BTD5.jet"

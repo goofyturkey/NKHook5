@@ -70,24 +70,17 @@ bool g_modsLoaded = false;
 // The mod archive extensions the launcher accepts.
 //   .nkh  canonical NKHook5 format -- the DevKit's own name for it.
 //   .zip  alias: byte-for-byte the same container.
-//   .jet  Ninja Kiwi's encrypted archive (JetFile). The DevKit can package a
-//         mod as .jet, and it is what the game itself ships its data in, so a
-//         mod author can hand one over. Its entries are ZipCrypto-encrypted,
-//         which is why a password is needed (see modPasswordFor).
+// A .jet is deliberately not listed: it is Ninja Kiwi's own encrypted archive
+// (the container the game ships its data in), not a mod format, and picking
+// one up as a mod would load a whole second copy of the game's assets.
 // Mirrored by Constants.MOD_EXTENSIONS on the Java side and documented in
 // android/README.md.
-constexpr const char* kModExtensions[] = {".nkh", ".zip", ".jet"};
+constexpr const char* kModExtensions[] = {".nkh", ".zip"};
 
 bool isModArchiveName(const std::string& lowerExtension) {
     for (const char* ext : kModExtensions)
         if (lowerExtension == ext) return true;
     return false;
-}
-
-// A .jet is encrypted with the engine's own password (Common/Files/JetFile.h).
-// .nkh/.zip mods are plain zips, so they need no key.
-std::string modPasswordFor(const std::string& lowerExtension) {
-    return lowerExtension == ".jet" ? sig::JET_PASSWORD : std::string();
 }
 
 ModuleInfo g_native{};
@@ -432,13 +425,13 @@ void loadMods() {
         auto ext = entry.path().extension().string();
         for (auto& c : ext) c = (char)tolower((unsigned char)c);
         if (!isModArchiveName(ext)) {
-            NKH_LOGD("ignoring %s: mods must be .nkh, .zip or .jet",
+            NKH_LOGD("ignoring %s: mods must be .nkh or .zip",
                      entry.path().filename().string().c_str());
             continue;
         }
         try {
             auto arch = std::make_shared<assets::ModArchive>();
-            if (!arch->OpenRead(entry.path(), modPasswordFor(ext))) continue;
+            if (!arch->OpenRead(entry.path(), std::string())) continue;
             loaded.push_back({arch->GetInfo().GetLoadOrder().value_or(assets::LoadOrder::ANY), arch});
         } catch (const std::exception& ex) {
             NKH_LOGE("mod load failed for %s: %s", entry.path().string().c_str(), ex.what());

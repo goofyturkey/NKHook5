@@ -24,9 +24,7 @@ object ModsRepository {
      * List mod archives (*.nkh / *.zip / *.jet) with their info.
      *
      * `.nkh` and `.zip` mods are plain zips, so `modinfo.json` is readable here.
-     * A `.jet` is ZipCrypto-encrypted, which `java.util.zip` cannot decrypt, so
-     * its entry is listed under the file name; the native loader still reads it
-     * (and its `modinfo.json`, if present) with the real password.
+     * A zip without one is listed under its file name.
      *
      * The same file name in two directories is listed once, from the earlier
      * directory, so a mod in the shared folder shadows a stale copy in the
