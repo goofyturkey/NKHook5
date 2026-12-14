@@ -143,10 +143,12 @@ FetchContent_GetProperties(jsonspirit)
 if(NOT jsonspirit_POPULATED)
     FetchContent_Populate(jsonspirit)
     set(BUILD_STATIC_LIBRARIES ON)
-    set(BUILD_STATIC_LIBS ON)
     # CACHE+FORCE: json_spirit declares cmake_minimum_required(2.8.6), so its
-    # option() calls ignore normal variables (CMP0077 old) and would otherwise
-    # build its demos/tests (which don't find the Boost headers here)
+    # option() calls ignore normal variables (CMP0077 old). Without this it
+    # builds SHARED, and with no exported symbols no import .lib is written,
+    # breaking the NKHook5 link; its demos/tests would also be built without
+    # the Boost headers.
+    set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
     set(JSON_SPIRIT_DEMOS OFF CACHE BOOL "" FORCE)
     set(JSON_SPIRIT_TESTS OFF CACHE BOOL "" FORCE)
     add_subdirectory(${jsonspirit_SOURCE_DIR} ${jsonspirit_BINARY_DIR})
