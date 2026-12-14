@@ -175,9 +175,8 @@ target_link_libraries(devkit PRIVATE
     ZipLib
 )
 
-# SpriteExtract.cpp calls omp_* directly and three files use
-# #pragma omp parallel for; the desktop build enables this with MSVC's
-# /openmp (root CMakeLists). -fopenmp makes the NDK link its bundled
-# libomp and actually honour the pragmas.
-target_compile_options(devkit PRIVATE -fopenmp)
-target_link_options(devkit PRIVATE -fopenmp)
+# No -fopenmp on Android: the NDK's libomp.so is not copied into the APK by
+# AGP, so linking it made dlopen("libdevkit.so") fail with UnsatisfiedLinkError
+# and the app closed on startup. The #pragma omp loops simply run serially
+# (SpriteExtract's omp_* calls are guarded by _OPENMP); the desktop build
+# keeps MSVC /openmp from the root CMakeLists.

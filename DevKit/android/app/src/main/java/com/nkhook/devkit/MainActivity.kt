@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -122,11 +123,21 @@ class MainActivity : Activity() {
         // process starts at "/", which is not writable, so move to the app's
         // own files directory first (same pattern as nativeInit's chdir).
         val workDir: File = getExternalFilesDir(null) ?: filesDir
-        DevKitNative.nativeInit(workDir.absolutePath)
-        DevKitNative.logListener = { level, message ->
-            runOnUiThread { appendLog(level, message) }
+        try {
+            // Assigning the listener touches DevKitNative, which runs its
+            // init block (System.loadLibrary). Any failure — a missing
+            // runtime .so, a bad ABI, ... — must land in the log pane
+            // instead of killing the activity.
+            DevKitNative.logListener = { level, message ->
+                runOnUiThread { appendLog(level, message) }
+            }
+            DevKitNative.nativeInit(workDir.absolutePath)
+            status.text = "Working directory: $workDir"
+        } catch (t: Throwable) {
+            Log.e("NKHookDevKit", "Native init failed", t)
+            appendLog(1, "Native init failed: $t")
+            status.text = "Native library failed to load — see log"
         }
-        status.text = "Working directory: $workDir"
         refreshMods()
     }
 
