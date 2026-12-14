@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.17)
 project(NKHook5 VERSION 1.0 LANGUAGES CXX)
 
 include(FetchContent)
+# CMake 4.x refuses projects declaring cmake_minimum_required < 3.5 (several
+# FetchContent dependencies still do); 3.5 is the documented escape hatch
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP")
 
