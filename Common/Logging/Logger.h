@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdarg>
+#include <functional>
+#include <string>
 
 namespace Common {
 	namespace Logging {
@@ -12,6 +14,13 @@ namespace Common {
 				DEBUG,
 				WARNING
 			};
+
+			// Receives fully formatted log lines. When a sink is installed, log
+			// lines are delivered to it instead of the console (used by the
+			// DevKit GUI to capture output).
+			using LogSink = std::function<void(LogLevel, const std::string&)>;
+			void SetSink(LogSink sink);
+			void ClearSink();
 
 			size_t* GetCursor();
 			void SetCursor(size_t x, size_t y);

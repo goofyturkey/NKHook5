@@ -107,7 +107,9 @@ endif()
 FetchContent_Declare(
     libhat
     GIT_REPOSITORY https://github.com/BasedInc/libhat.git
-    GIT_TAG master
+    # Pinned: newer libhat renamed hat::signature_parse_error, which Utils.cpp
+    # uses for its parse-error messages
+    GIT_TAG 4b5a34c189234e3839b7c3b4c6c49bb1572889a7
 )
 FetchContent_GetProperties(libhat)
 if(NOT libhat_POPULATED)

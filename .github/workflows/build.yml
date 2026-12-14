@@ -1,0 +1,94 @@
+name: Build
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: NKHook5 & DevKit (Win32)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Full history so CMake can derive the build tag from git
+          fetch-depth: 0
+
+      # CMake FetchContent downloads every dependency into build/_deps on the
+      # first run; caching the whole build tree keeps later runs incremental.
+      # The key only tracks the root CMakeLists (which declares the
+      # dependencies); on a mismatch the prefix restore still reuses the
+      # cached dependencies while CMake re-configures everything else.
+      - name: Cache build tree
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: msvc-win32-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            msvc-win32-
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Smoke test the DevKit CLI
+        run: build\DevKit\Release\DevKit.exe --help
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path artifact -Force | Out-Null
+
+          $required = @(
+            'build/NKHook5/Release/NKHook5.dll',
+            'build/Loader/Release/wininet.dll',
+            'build/DevKit/Release/DevKit.exe'
+          )
+          $missing = @($required | Where-Object { -not (Test-Path $_) })
+          if ($missing.Count -gt 0) {
+            Write-Host 'Expected outputs not found. Contents of the build tree:'
+            Get-ChildItem -Path build -Recurse -Depth 3 -File | ForEach-Object { $_.FullName }
+            throw "Missing expected build outputs: $($missing -join ', ')"
+          }
+
+          # NKHook5 runtime: the required files plus any dependency DLLs that
+          # ended up in the build tree (e.g. PolyHook_2.dll)
+          Copy-Item 'build/NKHook5/Release/NKHook5.dll' artifact/
+          Copy-Item 'build/Loader/Release/wininet.dll' artifact/
+          $extraDlls = Get-ChildItem -Path build -Recurse -File -Filter *.dll |
+            Where-Object {
+              $_.FullName -notmatch '\\Debug\\' -and
+              $_.FullName -notmatch '\\CMakeFiles\\' -and
+              $_.Name -ne 'NKHook5.dll' -and
+              $_.Name -ne 'wininet.dll'
+            }
+          foreach ($dll in $extraDlls) {
+            Copy-Item $dll.FullName artifact/
+          }
+
+          # The DevKit is a standalone executable
+          Copy-Item 'build/DevKit/Release/DevKit.exe' artifact/
+
+          Get-ChildItem artifact | Format-Table Name, Length
+
+      - name: Upload NKHook5 runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: NKHook5-win32
+          path: artifact/*.dll
+          if-no-files-found: error
+
+      - name: Upload DevKit
+        uses: actions/upload-artifact@v4
+        with:
+          name: DevKit-win32
+          path: artifact/DevKit.exe
+          if-no-files-found: error

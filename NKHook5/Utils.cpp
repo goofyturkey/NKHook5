@@ -62,7 +62,7 @@ size_t Utils::FindPattern(size_t rangeStart, size_t rangeEnd, std::string_view p
 }
 
 size_t Utils::FindPatternAnywhere(std::string_view pattern) {
-	return FindPattern(GetModuleBase(), GetModuleEnd(), pattern);
+	return FindPattern(GetModuleBase(), GetBaseModuleEnd(), pattern);
 }
 
 size_t Utils::FindStringInModule(std::string_view text) {

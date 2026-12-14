@@ -5,6 +5,7 @@
 #include "../Packager/LocStep.h"
 #include "../Packager/TextureStep.h"
 #include "../Packager/VanillaStep.h"
+#include "../Util/Prompt.h"
 
 #include <Files/File.h>
 #include <Files/JetFile.h>
@@ -69,58 +70,51 @@ void Package::Run(std::vector<std::string> args)
 		}
 	}
 	if (modFmt == ModFmt::NONE) {
-		printf("When packaging a mod, you must choose a format.\n");
-		printf("The NKHook5 DevKit supports many formats for mods. Each have their own pros and cons.\n");
-		printf("NOTE: Some formats require the vanilla assets to be packaged with them. To avoid copyright infringement, its wise to not distribute mods with these formats.\n");
-		printf("\n");
-		printf("1. nkh\n");
-		printf("\tFormat made for mods that use NKHook5 and its features\n");
-		printf("\tPros:\n");
-		printf("\t- Small file size (easy to distribute)\n");
-		printf("\t- No vanilla assets required\n");
-		printf("\t- Can take full advantage of NKHook5's features\n");
-		printf("\t- Allows your mod to work with other mods by default\n");
-		printf("\tCons:\n");
-		printf("\t- Requires NKHook5 to use\n");
-		printf("\t- May be a little slower on older machines (due to extreme compression)\n");
-		printf("2. AssetBundles\n");
-		printf("\tA format made by Ninja Kiwi to allow them to update certain parts of their games to save on resources\n");
-		printf("\tPros:\n");
-		printf("\t- Does not require NKHook5\n");
-		printf("\t- No vanilla assets required\n");
-		printf("\t- Can allow your mod to work with other mods\n");
-		printf("\tCons:\n");
-		printf("\t- May not be able to make use of NKHook5's features\n");
-		printf("\t- Proprietary\n");
-		printf("3. jet\n");
-		printf("\tA format made by Ninja Kiwi for protecting assets from being tampered (how naive)\n");
-		printf("\tPros:\n");
-		printf("\t- Most popular format for mods before AssetBundles was used\n");
-		printf("\tCons:\n");
-		printf("\t- Requires vanilla assets\n");
-		printf("\t- Requires user to replace files to use\n");
-		printf("\t- The devkit only packages JSON assets into the file\n");
-		printf("4. Unpacked archive\n");
-		printf("\tNot really a format for mod use, but can be used to share mod source code\n");
-		printf("\tPros:\n");
-		printf("\t- Git not required for mod collaboration\n");
-		printf("\tCons:\n");
-		printf("\t- Only one person can edit a file in the mod at a time to avoid conflict\n");
-		printf("\t- Very hard to install as a mod\n");
-		printf("\t- Large file size\n");
-		printf("\t- Includes vanilla assets\n");
-		int choice = 0;
-#define CHECK_CHOICE(v) (v > 0 && v < 5)
-		do {
-			if (CHECK_CHOICE(choice))
-				break;
-			printf("\nWhich format would you like to use? (1-4): ");
-			if (!(std::cin >> choice)) {
-				Print(LogLevel::ERR, "Please try again.");
-				std::cin.clear();
-				std::cin.ignore();
-			}
-		} while (true);
+		Print("When packaging a mod, you must choose a format.");
+		Print("The NKHook5 DevKit supports many formats for mods. Each have their own pros and cons.");
+		Print("NOTE: Some formats require the vanilla assets to be packaged with them. To avoid copyright infringement, its wise to not distribute mods with these formats.");
+		Print("");
+		Print("1. nkh");
+		Print("\tFormat made for mods that use NKHook5 and its features");
+		Print("\tPros:");
+		Print("\t- Small file size (easy to distribute)");
+		Print("\t- No vanilla assets required");
+		Print("\t- Can take full advantage of NKHook5's features");
+		Print("\t- Allows your mod to work with other mods by default");
+		Print("\tCons:");
+		Print("\t- Requires NKHook5 to use");
+		Print("\t- May be a little slower on older machines (due to extreme compression)");
+		Print("2. AssetBundles");
+		Print("\tA format made by Ninja Kiwi to allow them to update certain parts of their games to save on resources");
+		Print("\tPros:");
+		Print("\t- Does not require NKHook5");
+		Print("\t- No vanilla assets required");
+		Print("\t- Can allow your mod to work with other mods");
+		Print("\tCons:");
+		Print("\t- May not be able to make use of NKHook5's features");
+		Print("\t- Proprietary");
+		Print("3. jet");
+		Print("\tA format made by Ninja Kiwi for protecting assets from being tampered (how naive)");
+		Print("\tPros:");
+		Print("\t- Most popular format for mods before AssetBundles was used");
+		Print("\tCons:");
+		Print("\t- Requires vanilla assets");
+		Print("\t- Requires user to replace files to use");
+		Print("\t- The devkit only packages JSON assets into the file");
+		Print("4. Unpacked archive");
+		Print("\tNot really a format for mod use, but can be used to share mod source code");
+		Print("\tPros:");
+		Print("\t- Git not required for mod collaboration");
+		Print("\tCons:");
+		Print("\t- Only one person can edit a file in the mod at a time to avoid conflict");
+		Print("\t- Very hard to install as a mod");
+		Print("\t- Large file size");
+		Print("\t- Includes vanilla assets");
+		const int choice = Prompt::AskChoice("Which format would you like to use? (1-4): ", 1, 4);
+		if (choice < 1) {
+			Print(LogLevel::ERR, "No format selected");
+			return;
+		}
 		modFmt = (ModFmt)choice;
 	}
 

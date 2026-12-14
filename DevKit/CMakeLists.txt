@@ -15,8 +15,9 @@ target_sources(DevKit PRIVATE
 )
 
 add_subdirectory(Features)
+add_subdirectory(Gui)
 add_subdirectory(Packager)
 add_subdirectory(Proj)
 add_subdirectory(Util)
 
-target_link_libraries(DevKit PRIVATE Common binpack)
+target_link_libraries(DevKit PRIVATE Common binpack user32 gdi32)

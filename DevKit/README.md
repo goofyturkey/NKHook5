@@ -1,6 +1,16 @@
 # NKHook5 Mod Dev Kit (MDK)
 This folder contains all of the files you need to get started, or even port over your existing mod, to NKHook5.
 
+# Graphical interface
+Starting `devkit.exe` without any arguments (or with `--gui`) opens a graphical frontend instead of the console:
+
+- The **Mod** dropdown lists every folder in the current directory that contains a `modinfo.json` file. **Refresh** rescans the directory.
+- The action buttons run the same features as the command line: *Setup*, *Create Mod*, *Update Mod*, *Test Merge*, *Package*, *Split Sprites* and *Launch Game*.
+- Questions a feature asks (the game path during setup, the package format, ...) pop up as dialogs instead of console prompts.
+- All output is shown in the log pane at the bottom of the window.
+
+The command line interface stays available: any flag-based invocation (for example `devkit.exe --package <mod-name>`) behaves exactly as before.
+
 # Getting started
 To ensure these tools work properly, make sure you have the following installed:
 

@@ -1,6 +1,8 @@
 # NKHook5
 A mod loader for Bloons TD 5 that greatly extends modding capabilities
 
+[![Build](https://github.com/goofyturkey/NKHook5/actions/workflows/build.yml/badge.svg)](https://github.com/goofyturkey/NKHook5/actions/workflows/build.yml)
+
 NKHook5 also works with **Bloons Monkey City** (Steam version) — it detects which
 game it was loaded into and adapts its signature search, patches and asset
 loading accordingly.

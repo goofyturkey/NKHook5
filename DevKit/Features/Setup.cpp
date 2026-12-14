@@ -1,5 +1,6 @@
 #include "Setup.h"
 #include "../Settings.h"
+#include "../Util/Prompt.h"
 
 #include <Logging/Logger.h>
 
@@ -28,28 +29,8 @@ bool Setup::FlagOnly()
 	return true;
 }
 
-#define SETUP_SETTING_CHECK(name, setting) printf("\t"name": %s\n", settings.contains(setting) ? settings[setting].dump().c_str() : "MISSING")
+#define SETUP_SETTING_CHECK(name, setting) Print("\t" name ": %s\n", settings.contains(setting) ? settings[setting].dump().c_str() : "MISSING")
 #define HAS_SETTING(setting) settings.contains(setting)
-
-bool AskYN(std::string question) {
-	char choice;
-	do
-	{
-		printf("%s %s\n", question.c_str(), "(y/n)");
-		std::cin >> choice;
-	} while (!std::cin.fail() && choice != 'y' && choice != 'n' && choice != 'Y' && choice != 'N');
-	return choice == 'y' || choice == 'Y';
-}
-
-std::string AskStr(std::string question) {
-	std::string choice;
-	do
-	{
-		printf("%s\n", question.c_str());
-		std::getline(std::cin, choice);
-	} while (!std::cin.fail() && choice.length() == 0);
-	return choice;
-}
 
 void Setup::Run(std::vector<std::string> args) {
 	nlohmann::json& settings = Settings::ReadSettings();
@@ -70,12 +51,17 @@ void Setup::Run(std::vector<std::string> args) {
 
 	bool clearSettings = noSettings;
 	if (!noSettings)
-		clearSettings = AskYN("Would you like to clear all existing setings?");
+		clearSettings = Prompt::AskYN("Would you like to clear all existing setings?");
 
 	if (!HAS_SETTING("gameDir") || !HAS_SETTING("exeName") || clearSettings) {
 		bool retry = true;
 		do {
-			std::string exeStrPath = AskStr("Please enter your game exe full path, Bloons TD 5 or Bloons Monkey City (Do not include quotes! >> \" <<)");
+			std::string exeStrPath = Prompt::AskStr("Please enter your game exe full path, Bloons TD 5 or Bloons Monkey City (Do not include quotes! >> \" <<)");
+			if (exeStrPath.empty()) {
+				//Cancelled from the GUI (console input never returns empty here)
+				Print(LogLevel::ERR, "Setup cancelled");
+				return;
+			}
 			fs::path exePath = fs::path(exeStrPath);
 			if (fs::exists(exePath)) {
 				settings["gameDir"] = exePath.parent_path().string();
