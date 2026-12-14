@@ -13,6 +13,7 @@ import android.widget.Spinner
 import android.widget.ArrayAdapter
 import android.widget.TextView
 import android.text.Spannable
+import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import java.io.File
@@ -106,7 +107,7 @@ class MainActivity : Activity() {
         logView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 11f
-            textIsSelectable = true
+            setTextIsSelectable(true)
             setBackgroundColor(Color.rgb(245, 245, 245))
             setPadding(8, 8, 8, 8)
         }
