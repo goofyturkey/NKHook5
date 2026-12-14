@@ -3,7 +3,9 @@
 #include <mutex>
 #include <stdio.h>
 #include <iostream>
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 
 using namespace Common::Logging;
 
@@ -33,6 +35,7 @@ void Logger::ClearSink()
 
 size_t* Logger::GetCursor()
 {
+#ifdef _WIN32
 	size_t loc[2];
     HANDLE hOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     CONSOLE_SCREEN_BUFFER_INFO cbsi;
@@ -40,15 +43,26 @@ size_t* Logger::GetCursor()
     loc[0] = cbsi.dwCursorPosition.X;
     loc[1] = cbsi.dwCursorPosition.Y;
 	return loc;
+#else
+	//No console cursor to query off Windows; Progress() falls back to a
+	//plain log line when a sink is installed, so this is rarely reached
+	static size_t loc[2] = { 0, 0 };
+	return loc;
+#endif
 }
 
 void Logger::SetCursor(size_t x, size_t y)
 {
+#ifdef _WIN32
     HANDLE hOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     COORD coord;
     coord.X = x;
     coord.Y = y;
     SetConsoleCursorPosition(hOutput, coord);
+#else
+    (void)x;
+    (void)y;
+#endif
 }
 
 size_t Logger::Print(const char* fmt, ...)
@@ -72,12 +86,19 @@ size_t Logger::Print(LogLevel level, const char* fmt, ...)
 size_t Logger::VPrint(LogLevel level, const char* fmt, va_list lst)
 {
     std::ostream* tgtStream = &std::cout;
-    size_t required = vsnprintf(nullptr, 0, fmt, lst) + 1;
+    //va_copy: sizing consumes the list on some ABIs (GCC/Clang), so measure
+    //on a copy and format from the original — MSVC's va_list is a plain
+    //pointer copy so it tolerated the old reuse, Linux ABIs do not
+    va_list sizing;
+    va_copy(sizing, lst);
+    size_t required = vsnprintf(nullptr, 0, fmt, sizing) + 1;
+    va_end(sizing);
     if (required < 2) {
         return 0;
     }
     char* buffer = new char[required];
-    vsprintf_s(buffer, required, fmt, lst);
+    //vsnprintf is standard C++ and supported by MSVC (replaces vsprintf_s)
+    vsnprintf(buffer, required, fmt, lst);
     //If a sink is installed (e.g. the DevKit GUI), deliver the line to it
     //instead of the console
     if (const Logger::LogSink sink = GetSink()) {
@@ -91,6 +112,7 @@ size_t Logger::VPrint(LogLevel level, const char* fmt, va_list lst)
         delete[] buffer;
         return required;
     }
+#ifdef _WIN32
     HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
     switch (level) {
     case LogLevel::SUCCESS: {
@@ -119,6 +141,19 @@ size_t Logger::VPrint(LogLevel level, const char* fmt, va_list lst)
         break;
     }
     }
+#else
+    //No console colour APIs off Windows; keep the stream routing only
+    switch (level) {
+    case LogLevel::WARNING:
+    case LogLevel::ERR: {
+        tgtStream = &std::cerr;
+        break;
+    }
+    default: {
+        break;
+    }
+    }
+#endif
     *tgtStream << buffer << std::endl << std::flush;
     return required;
 }

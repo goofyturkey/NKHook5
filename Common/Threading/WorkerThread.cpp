@@ -1,6 +1,7 @@
 #include "WorkerThread.h"
 
-#include <Windows.h>
+#include <chrono>
+#include <thread>
 
 #include "../Logging/Logger.h"
 
@@ -27,7 +28,7 @@ void WorkerThread::DoWork(std::function<void()> work)
 					lock.lock();
 					if (workQueue.empty()) {
 						lock.unlock();
-						Sleep(10);
+						std::this_thread::sleep_for(std::chrono::milliseconds(10));
 						continue;
 					}
 
@@ -41,7 +42,7 @@ void WorkerThread::DoWork(std::function<void()> work)
 		}
 		catch (std::exception& ex)
 		{
-			Sleep(1000);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 			this->DoWork(work);
 		}
 	}
@@ -52,7 +53,7 @@ void WorkerThread::DoWork(std::function<void()> work)
 
 void WorkerThread::AwaitQueue() {
 	while (!this->IsWaiting()) {
-		Sleep(10);
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	}
 }
 

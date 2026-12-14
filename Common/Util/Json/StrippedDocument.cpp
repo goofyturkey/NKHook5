@@ -1,4 +1,5 @@
 #include "StrippedDocument.h"
+#include <stdexcept>
 #include "../../Logging/Logger.h"
 
 using namespace Common;
@@ -17,7 +18,7 @@ nlohmann::ordered_json Strip(nlohmann::ordered_json base, nlohmann::ordered_json
 	if (next.is_null()) {
 		if (result.is_null()) {
 			Logger::Print(Logger::LogLevel::ERR, "Please don't strip null documents!");
-			throw std::exception("Attempted to strip a pair of null documents");
+			throw std::runtime_error("Attempted to strip a pair of null documents");
 		}
 		return result;
 	}
@@ -26,7 +27,7 @@ nlohmann::ordered_json Strip(nlohmann::ordered_json base, nlohmann::ordered_json
 	}
 	if (result.type() != next.type()) {
 		Logger::Print(Logger::LogLevel::ERR, "Please don't try to strip documents of differing types!");
-		throw std::exception("Attempted to strip documents of differing types");
+		throw std::runtime_error("Attempted to strip documents of differing types");
 	}
 	if (base == result) {
 		return nlohmann::ordered_json();
@@ -44,7 +45,7 @@ nlohmann::ordered_json Strip(nlohmann::ordered_json base, nlohmann::ordered_json
 			nlohmann::ordered_json nextValue = next[i];
 			if (baseValue.type() != nextValue.type()) {
 				Logger::Print(Logger::LogLevel::ERR, "Please don't try to strip lists of differing types!");
-				throw std::exception("Attempted to strip documents of differing types");
+				throw std::runtime_error("Attempted to strip documents of differing types");
 			}
 			if (baseValue.is_object() || baseValue.is_array()) {
 				result[i] = Strip(baseValue, nextValue);

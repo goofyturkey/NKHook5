@@ -1,4 +1,6 @@
 #include "JPngPhoto.h"
+#include <cstring>
+#include <stdexcept>
 
 #include <Logging/Logger.h>
 
@@ -75,11 +77,11 @@ bool JPngPhoto::OpenRead(std::filesystem::path path)
 
 	if (jfifWidth != pngWidth)
 	{
-		throw std::exception("jfifWidth and pngWidth DO NOT MATCH!");
+		throw std::runtime_error("jfifWidth and pngWidth DO NOT MATCH!");
 	}
 	if (jfifHeight != pngHeight)
 	{
-		throw std::exception("jfifWidth and pngWidth DO NOT MATCH!");
+		throw std::runtime_error("jfifWidth and pngWidth DO NOT MATCH!");
 	}
 
 	std::vector<uint32_t> jpngColors(jfifColorVec.size());
