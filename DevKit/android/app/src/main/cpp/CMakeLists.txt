@@ -85,7 +85,10 @@ if(NOT ziplib_POPULATED)
 endif()
 
 # Repo root: DevKit/android/app/src/main/cpp -> six levels up.
-get_filename_component(NKH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUTE)
+get_filename_component(NKH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../" ABSOLUTE)
+if(NOT EXISTS "${NKH_ROOT}/Common/Logging/Logger.cpp")
+    message(FATAL_ERROR "Could not locate the NKHook5 repo root from ${CMAKE_CURRENT_SOURCE_DIR} (resolved to ${NKH_ROOT})")
+endif()
 
 # --- libdevkit -------------------------------------------------------------
 # The shared C++ feature core. This is the Android counterpart of the
