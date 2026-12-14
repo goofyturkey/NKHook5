@@ -11,6 +11,20 @@ Starting `devkit.exe` without any arguments (or with `--gui`) opens a graphical 
 
 The command line interface stays available: any flag-based invocation (for example `devkit.exe --package <mod-name>`) behaves exactly as before.
 
+# Android
+`DevKit/android/` contains an Android app (arm64-v8a + armeabi-v7a) with the
+same graphical frontend: the mod picker with **Refresh**, the action buttons
+(*Setup*, *Create Mod*, *Update Mod*, *Test Merge*, *Package*,
+*Split Sprites*), the prompt dialogs and the monospace log pane — all driven
+by the same shared C++ feature core over JNI (`libdevkit.so`). *Launch Game*
+is not available because it launches a Windows process; everything else works
+the same way.
+
+The app keeps its working directory in the app's own files folder
+(`getExternalFilesDir`), where it stores settings, projects and mod
+workspaces. CI builds both ABIs into an APK artifact via the
+`DevKit Android build` workflow.
+
 # Getting started
 To ensure these tools work properly, make sure you have the following installed:
 
