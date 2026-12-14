@@ -8,6 +8,7 @@
 #include <android/asset_manager_jni.h>
 
 #include "loader.hpp"
+#include "signatures.hpp"
 #include "../log.hpp"
 
 #include <string>
@@ -62,7 +63,7 @@ Java_com_nkhook_android_NKHook_log(JNIEnv* env, jclass /*clazz*/, jstring line) 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nkhook_android_NKHook_configure(JNIEnv* env, jclass /*clazz*/,
                                          jstring modsDir, jstring dataDir,
-                                         jobject assetManager) {
+                                         jobject assetManager, jint gameId) {
     const char* mods = env->GetStringUTFChars(modsDir, nullptr);
     const char* data = env->GetStringUTFChars(dataDir, nullptr);
     std::string modsStr = mods ? mods : "";
@@ -71,7 +72,8 @@ Java_com_nkhook_android_NKHook_configure(JNIEnv* env, jclass /*clazz*/,
     if (data) env->ReleaseStringUTFChars(dataDir, data);
 
     AAssetManager* mgr = assetManager ? AAssetManager_fromJava(env, assetManager) : nullptr;
-    nkhook::configure(modsStr, dataStr, mgr);
+    nkhook::configure(modsStr, dataStr, mgr,
+                      static_cast<nkhook::sig::GameId>(gameId));
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

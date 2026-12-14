@@ -56,6 +56,19 @@ import android.view.Choreographer
  */
 class MainActivity : Activity() {
 
+    /**
+     * The game this activity is rehosting, chosen by the launcher and passed as
+     * an intent extra. It decides whose libnative.so is loaded, which asset
+     * archive the engine reads, and what the engine is told its own package and
+     * version are.
+     */
+    private val game: com.nkhook.android.Constants.Game by lazy {
+        val id = intent?.getIntExtra(EXTRA_GAME_ID, 0) ?: 0
+        com.nkhook.android.Constants.GameId.fromId(id).let {
+            com.nkhook.android.Constants.gameById(it)
+        }
+    }
+
     private var surfaceView: SurfaceView? = null
     private var surfaceReady = false
 
@@ -82,6 +95,9 @@ class MainActivity : Activity() {
         const val WINDOW_SERVICE: String = "window"
         const val SDK_INT: Int = 19
         private const val TAG = "NKHook5"
+
+        /** Intent extra naming the game to rehost (a [Constants.GameId] id). */
+        const val EXTRA_GAME_ID = "nkhook5_game_id"
     }
 
     // ---- native callbacks (RegisterNatives, 24 entries) -------------------
@@ -144,11 +160,14 @@ class MainActivity : Activity() {
         // Load libnative and start the mod loader before any surface exists:
         // the engine starts reading assets during nativeLoad.
         try {
-            val pkgInfo = packageManager.getPackageInfo(
-                com.nkhook.android.Constants.GAME_PACKAGE, 0
-            )
+            val pkgInfo = packageManager.getPackageInfo(game.packageName, 0)
             val hookEnabled = com.nkhook.android.LauncherSettings.hookEnabled(this)
-            if (!com.nkhook.android.GameLoader.prepare(this, pkgInfo, hookEnabled)) {
+            com.nkhook.android.NKLog.i(
+                "NKHook5", "rehosting ${game.title} (${game.packageName})"
+            )
+            if (!com.nkhook.android.GameLoader.prepare(
+                    this, pkgInfo, hookEnabled, game
+                )) {
                 Log.e("NKHook5", "game/mod loader initialisation failed")
                 // Do not just close: the log file says which step failed, and
                 // without it the failure is indistinguishable from a crash.
@@ -371,7 +390,7 @@ class MainActivity : Activity() {
     // Signatures confirmed against the v7a libnative's GetMethodID sites.
 
     /** `()Ljava/lang/String;` — the package the engine thinks it is running in. */
-    fun getBundleName(): String = com.nkhook.android.Constants.GAME_PACKAGE
+    fun getBundleName(): String = game.packageName
 
     /** `()V` */
     fun quitApplication() {
@@ -526,10 +545,9 @@ class MainActivity : Activity() {
         return if (key.isNullOrEmpty()) def else prefs().getInt(key, def)
     }
 
-    fun getVersionNumber(): Int =
-        com.nkhook.android.Constants.SUPPORTED_VERSION_CODE.toInt()
+    fun getVersionNumber(): Int = game.supportedVersionCode.toInt()
 
-    fun getVersionName(): String = com.nkhook.android.Constants.SUPPORTED_VERSION_NAME
+    fun getVersionName(): String = game.supportedVersionName
 
     /** `()I` — the engine's table types this as int. */
     fun isOnline(): Int = if (isNetworkAvailable()) 1 else 0

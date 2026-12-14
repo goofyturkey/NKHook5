@@ -1,11 +1,81 @@
 package com.nkhook.android
 
-/** Package / library names for the game this launcher rehosts. */
+/**
+ * Package / library names for the game this launcher rehosts.
+ *
+ * More than one Ninja Kiwi game is supported. They share an engine and the same
+ * Java shell (both register their JNI callbacks on `com/ninjakiwi/MainActivity`),
+ * but they are separate binaries with separate address tables, so a [Game]
+ * carries everything that differs: the package to borrow `libnative.so` and the
+ * assets from, the archive the engine reads its data out of, and the build the
+ * native loader will accept.
+ */
 object Constants {
-    const val GAME_PACKAGE = "com.ninjakiwi.bloonstd5"
+    /** Mirrors `nkhook::sig::GameId`; the launcher passes it to the loader. */
+    enum class GameId(val id: Int) {
+        BLOONS_TD5(0),
+        BLOONS_MONKEY_CITY(1);
 
-    /** The game's single native module, inside the game APK. */
-    const val GAME_LIB_NAME = "native"
+        companion object {
+            fun fromId(id: Int): GameId =
+                entries.firstOrNull { it.id == id } ?: BLOONS_TD5
+        }
+    }
+
+    data class Game(
+        val id: GameId,
+        /** Human-readable name, shown in the launcher. */
+        val title: String,
+        /** Installed package whose libnative.so and assets are borrowed. */
+        val packageName: String,
+        /** The game's single native module, inside the game APK. */
+        val libName: String,
+        /** Version code of the supported build. */
+        val supportedVersionCode: Long,
+        val supportedVersionName: String,
+        /**
+         * The private data directory the engine hardcodes. LauncherFix rewrites
+         * references to it so saves land in the shared save root.
+         */
+        val privateDataDir: String
+    )
+
+    /** Every game this launcher knows how to rehost. */
+    val games = listOf(
+        Game(
+            id = GameId.BLOONS_TD5,
+            title = "Bloons TD 5",
+            packageName = "com.ninjakiwi.bloonstd5",
+            libName = "native",
+            supportedVersionCode = 1022593L,
+            supportedVersionName = "4.8",
+            privateDataDir = "/data/data/com.ninjakiwi.bloonstd5"
+        ),
+        Game(
+            id = GameId.BLOONS_MONKEY_CITY,
+            title = "Bloons Monkey City",
+            packageName = "com.ninjakiwi.monkeycity",
+            libName = "native",
+            supportedVersionCode = 1022447L,
+            supportedVersionName = "1.13",
+            privateDataDir = "/data/data/com.ninjakiwi.monkeycity"
+        )
+    )
+
+    fun gameById(id: GameId): Game = games.first { it.id == id }
+
+    fun gameByPackage(packageName: String): Game? =
+        games.firstOrNull { it.packageName == packageName }
+
+    /** The game the launcher selects by default. */
+    val defaultGame: Game = games.first()
+
+    // --- backwards-compatible aliases for the original BTD5 target ---------
+    // New code should read these off a [Game]; they stay so the existing
+    // references keep meaning "whatever game is selected" when only BTD5 is
+    // installed.
+
+    val GAME_PACKAGE: String get() = defaultGame.packageName
 
     /** Our loader module (built from app/src/main/cpp). */
     const val NKHOOK_LIB_NAME = "nkhook"
@@ -31,11 +101,4 @@ object Constants {
      * would load a whole second copy of the game's assets.
      */
     val MOD_EXTENSIONS = listOf(MOD_EXTENSION, "zip")
-
-    /** Asset paths the engine reads relative to the APK assets root. */
-    const val JET_PATH = "Assets/BTD5.jet"
-
-    /** Version code of the supported game build (4.8). */
-    const val SUPPORTED_VERSION_CODE = 1022593L
-    const val SUPPORTED_VERSION_NAME = "4.8"
 }

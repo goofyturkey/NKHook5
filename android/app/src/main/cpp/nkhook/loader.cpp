@@ -151,7 +151,7 @@ bool isCUnzippedFile(const void* p) {
     if (!readable(p, sizeof(void*))) return false;
     void* const* vtableSlot = reinterpret_cast<void* const*>(p);
     return *vtableSlot ==
-           reinterpret_cast<void*>(g_native.base + sig::CUnzippedFile_VTABLE);
+           reinterpret_cast<void*>(g_native.base + sig::activeGame().unzippedVtable);
 }
 
 // A non-null OpenFile result has to be an object whose vtable lives inside
@@ -189,7 +189,7 @@ void* makeUnzippedFile(const std::string& path, const std::uint8_t* data,
     if (!obj) return nullptr;
 
     void* vtable =
-        reinterpret_cast<void*>(g_native.base + sig::CUnzippedFile_VTABLE);
+        reinterpret_cast<void*>(g_native.base + sig::activeGame().unzippedVtable);
     std::memcpy(obj, &vtable, sizeof(vtable));
 
     void* copy = malloc(len ? len : 1);
@@ -335,19 +335,20 @@ void probeLayout(const void* obj, const std::vector<std::uint8_t>& vanilla) {
 bool openJet() {
     if (!g_assetManager) return false;
     if (g_jetAsset) return true;
-    g_jetAsset = AAssetManager_open(g_assetManager, "Assets/BTD5.jet",
-                                    AASSET_MODE_RANDOM);
+    const char* jetPath = sig::activeGame().jetPath;
+    g_jetAsset = AAssetManager_open(g_assetManager, jetPath, AASSET_MODE_RANDOM);
     if (!g_jetAsset) {
-        NKH_LOGW("could not open Assets/BTD5.jet");
+        NKH_LOGW("could not open %s", jetPath);
         return false;
     }
     auto* reader = new AAssetReader(g_jetAsset);
     if (!g_jet.Open(reader, sig::JET_PASSWORD)) {
-        NKH_LOGW("BTD5.jet is not a parseable zip (is it a different container?)");
+        NKH_LOGW("%s is not a parseable zip (is it a different container?)",
+                 jetPath);
         g_jet.Close();
         return false;
     }
-    NKH_LOGI("BTD5.jet: %zu entries", g_jet.GetEntries().size());
+    NKH_LOGI("%s: %zu entries", jetPath, g_jet.GetEntries().size());
     return true;
 }
 
@@ -790,7 +791,8 @@ void dumpRecentFileCallsImpl() {
 void dumpRecentFileCalls() { dumpRecentFileCallsImpl(); }
 
 void configure(const std::string& modsDirs, const std::string& dataDir,
-               AAssetManager* assetManager) {
+               AAssetManager* assetManager, sig::GameId gameId) {
+    sig::setActiveGame(gameId);
     g_modsDirs.clear();
     std::size_t start = 0;
     while (start <= modsDirs.size()) {
@@ -801,7 +803,8 @@ void configure(const std::string& modsDirs, const std::string& dataDir,
     }
     g_dataDir = dataDir;
     g_assetManager = assetManager;
-    NKH_LOGI("configured: data=%s", dataDir.c_str());
+    NKH_LOGI("configured: game=%s, data=%s", sig::activeGame().name,
+             dataDir.c_str());
     for (const auto& d : g_modsDirs) NKH_LOGI("configured: mods dir %s", d.c_str());
     if (g_modsDirs.empty()) NKH_LOGW("configured: no mods directories");
 }
@@ -829,12 +832,12 @@ bool start() {
         return true;
     }
 
-    if (!sig::kArchSupported) {
+    if (!sig::activeGame().archSupported) {
         // There is no address table for this ABI, so there is nothing safe to
         // hook. Report it and leave the game unmodified rather than applying
         // another ABI's addresses.
-        NKH_LOGW("NKHook5: no libnative.so address table for this ABI; "
-                 "running the game unmodified");
+        NKH_LOGW("NKHook5: no libnative.so address table for %s on this ABI; "
+                 "running the game unmodified", sig::activeGame().name);
         g_started = true;
         return true;
     }
@@ -849,7 +852,7 @@ bool start() {
 #endif
     NKH_LOGI("ABI: %s, pointer width %d, arch table %s", abiName,
              (int)sizeof(void*) * 8,
-             sig::kArchSupported ? "present" : "MISSING");
+             sig::activeGame().archSupported ? "present" : "MISSING");
 
     if (!findLibNative(g_native)) {
         NKH_LOGE("libnative.so not found in this process");
@@ -862,8 +865,9 @@ bool start() {
     NKH_LOGI("libnative.so at %p (size %zu) path=%s", (void*)g_native.base,
              g_native.size, g_native.path.c_str());
 
-    if (!verifyLibNative(g_native)) {
-        NKH_LOGE("libnative.so is not the supported 4.8 build; refusing to hook");
+    if (!verifyLibNative(g_native, sig::activeGame())) {
+        NKH_LOGE("libnative.so is not the supported %s build; refusing to hook",
+                 sig::activeGame().name);
         return false;
     }
 
@@ -871,15 +875,16 @@ bool start() {
     openJet();
 
     NKH_LOGI("hook targets: OpenFile=libnative+0x%lx FileExists=libnative+0x%lx",
-             (unsigned long)sig::CBaseFileIO_OpenFile,
-             (unsigned long)sig::CBaseFileIO_FileExists);
+             (unsigned long)sig::activeGame().openFile,
+             (unsigned long)sig::activeGame().fileExists);
 
-    if (!hookRva(g_native.base, sig::CBaseFileIO_OpenFile,
+    if (!hookRva(g_native.base, sig::activeGame().openFile,
                  (void*)&openFileHook, (void**)&g_origOpenFile)) {
         NKH_LOGE("failed to hook CBaseFileIO::OpenFile");
         return false;
     }
-    if (!hookRva(g_native.base, sig::CBaseFileIO_FileExists,
+    if (sig::activeGame().fileExists != 0 &&
+        !hookRva(g_native.base, sig::activeGame().fileExists,
                  (void*)&fileExistsHook, (void**)&g_origFileExists)) {
         NKH_LOGW("failed to hook CBaseFileIO::FileExists (continuing)");
     }

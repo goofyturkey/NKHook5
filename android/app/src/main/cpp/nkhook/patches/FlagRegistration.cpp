@@ -101,32 +101,32 @@ std::uint64_t lookupHook(void* self, int categoryId, const std::string* textId) 
     return result;
 }
 
-template <std::uintptr_t kRva>
-bool applyPatch(const char* name, void* hook, void** original) {
+bool applyPatch(std::uintptr_t rva, const char* name, void* hook,
+                void** original) {
     std::uintptr_t base = nativeBase();
     if (base == 0) {
         NKH_LOGW("%s: libnative base not resolved, skipping", name);
         return false;
     }
-    if (kRva == 0) {
+    if (rva == 0) {
         NKH_LOGW("%s: no Android address yet, skipping", name);
         return false;
     }
-    return nkhook::hookRva(base, kRva, hook, original);
+    return nkhook::hookRva(base, rva, hook, original);
 }
 
 } // namespace
 
 bool FlagLoadCategory::Apply() {
-    return applyPatch<sig::CFlagStringConvertor_RegisterCategory>(
-        GetName().c_str(), reinterpret_cast<void*>(&loadCategoryHook),
-        &g_origLoadCategory);
+    return applyPatch(sig::activeGame().flagRegisterCategory,
+                      GetName().c_str(),
+                      reinterpret_cast<void*>(&loadCategoryHook),
+                      &g_origLoadCategory);
 }
 
 bool FlagStringToFlag::Apply() {
-    return applyPatch<sig::CFlagStringConvertor_Lookup>(
-        GetName().c_str(), reinterpret_cast<void*>(&lookupHook),
-        &g_origLookup);
+    return applyPatch(sig::activeGame().flagLookup, GetName().c_str(),
+                      reinterpret_cast<void*>(&lookupHook), &g_origLookup);
 }
 
 } // namespace nkhook::patches

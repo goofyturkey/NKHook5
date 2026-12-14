@@ -138,20 +138,25 @@ std::string readBuildId(const ModuleInfo& mod) {
     return {};
 }
 
-bool verifyLibNative(const ModuleInfo& mod) {
-    // The mapped span includes .bss, so it is normally a little larger than the
-    // file. Only a gross mismatch means "wrong build".
-    constexpr std::uintptr_t kSlop = 0x100000;  // 1 MiB
-    if (mod.size > sig::kLibNativeSize + kSlop ||
-        mod.size + kSlop < sig::kLibNativeSize) {
+bool verifyLibNative(const ModuleInfo& mod, const sig::GameSig& game) {
+    // The mapped span is the PT_LOAD extent, which includes .bss and is
+    // therefore larger than the file -- by 0.8 MiB on the 32-bit Monkey City
+    // build and 1.5 MiB on its 64-bit one. Only a gross mismatch means "wrong
+    // build", so the tolerance scales with the binary (12.5%, 1 MiB floor)
+    // rather than being a fixed 1 MiB.
+    const std::uintptr_t kMinSlop = 0x100000;  // 1 MiB
+    const std::uintptr_t slop =
+        std::max(kMinSlop, static_cast<std::uintptr_t>(game.libNativeSize / 8));
+    if (mod.size > game.libNativeSize + slop ||
+        mod.size + slop < game.libNativeSize) {
         NKH_LOGW("libnative.so mapped span %zu is nowhere near the expected %u "
                  "(wrong game version?)",
-                 mod.size, sig::kLibNativeSize);
+                 mod.size, game.libNativeSize);
         return false;
     }
-    if (mod.size != sig::kLibNativeSize)
+    if (mod.size != game.libNativeSize)
         NKH_LOGI("libnative.so mapped span %zu (file is %u; difference is .bss)",
-                 mod.size, sig::kLibNativeSize);
+                 mod.size, game.libNativeSize);
 
     auto build = readBuildId(mod);
     if (build.empty()) {
@@ -160,7 +165,7 @@ bool verifyLibNative(const ModuleInfo& mod) {
     }
     // An empty expected value means this ABI has no reference binary recorded
     // (armeabi-v7a today); there is nothing to compare against.
-    const char* expected = sig::kLibNativeBuildId;
+    const char* expected = game.libNativeBuildId;
     const std::size_t expectedLen = std::strlen(expected);
     if (expectedLen == 0) {
         NKH_LOGW("no reference build id for this ABI; continuing unverified "

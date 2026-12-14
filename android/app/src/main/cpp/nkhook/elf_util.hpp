@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "signatures.hpp"
+
 namespace nkhook {
 
 struct ModuleInfo {
@@ -27,8 +29,8 @@ bool findLibNative(ModuleInfo& out);
 // Read the build ID (.note.android.ident / NT_GNU_BUILD_ID) for the guard.
 std::string readBuildId(const ModuleInfo& mod);
 
-// True when the module looks like the reference 4.8 binary.
-bool verifyLibNative(const ModuleInfo& mod);
+// True when the module looks like the reference binary of `game`.
+bool verifyLibNative(const ModuleInfo& mod, const sig::GameSig& game);
 
 // base + rva
 inline std::uintptr_t rva(const ModuleInfo& mod, std::uintptr_t offset) {

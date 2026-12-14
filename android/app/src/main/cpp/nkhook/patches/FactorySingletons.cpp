@@ -45,35 +45,38 @@ void* weaponFactoryCtor(void* self, void* a1, void* a2, void* a3) {
     return result;
 }
 
-template <std::uintptr_t kRva, void*& kOriginal>
-bool applyFactoryCtor(void* hook, const char* name) {
+bool applyFactoryCtor(std::uintptr_t rva, void* hook, void*& original,
+                      const char* name) {
     std::uintptr_t base = nativeBase();
     if (base == 0) {
         NKH_LOGW("%s: libnative base not resolved, skipping", name);
         return false;
     }
-    if (kRva == 0) {
+    if (rva == 0) {
         NKH_LOGW("%s: no Android address yet, skipping", name);
         return false;
     }
-    return nkhook::hookRva(base, kRva, hook, &kOriginal);
+    return nkhook::hookRva(base, rva, hook, &original);
 }
 
 } // namespace
 
 bool BloonFactoryConstructor::Apply() {
-    return applyFactoryCtor<sig::CBloonFactory_CCTOR, g_origBloonFactory>(
-        reinterpret_cast<void*>(&bloonFactoryCtor), GetName().c_str());
+    return applyFactoryCtor(sig::activeGame().bloonFactoryCctor,
+                            reinterpret_cast<void*>(&bloonFactoryCtor),
+                            g_origBloonFactory, GetName().c_str());
 }
 
 bool TowerFactoryConstructor::Apply() {
-    return applyFactoryCtor<sig::CTowerFactory_CCTOR, g_origTowerFactory>(
-        reinterpret_cast<void*>(&towerFactoryCtor), GetName().c_str());
+    return applyFactoryCtor(sig::activeGame().towerFactoryCctor,
+                            reinterpret_cast<void*>(&towerFactoryCtor),
+                            g_origTowerFactory, GetName().c_str());
 }
 
 bool WeaponFactoryConstructor::Apply() {
-    return applyFactoryCtor<sig::CWeaponFactory_CCTOR, g_origWeaponFactory>(
-        reinterpret_cast<void*>(&weaponFactoryCtor), GetName().c_str());
+    return applyFactoryCtor(sig::activeGame().weaponFactoryCctor,
+                            reinterpret_cast<void*>(&weaponFactoryCtor),
+                            g_origWeaponFactory, GetName().c_str());
 }
 
 } // namespace nkhook::patches

@@ -55,7 +55,12 @@ object GameLoader {
      *   hook fault apart from a fault in the rehost itself.
      * @return true when libnative is loaded and the mod loader is hooked.
      */
-    fun prepare(context: Context, packageInfo: PackageInfo, hookEnabled: Boolean): Boolean {
+    fun prepare(
+        context: Context,
+        packageInfo: PackageInfo,
+        hookEnabled: Boolean,
+        game: Constants.Game = Constants.defaultGame
+    ): Boolean {
         val appInfo = packageInfo.applicationInfo ?: return false
 
         // 0. Install the file log and the native crash handler before anything
@@ -94,10 +99,10 @@ object GameLoader {
 
         // 2. Load the game's native library (and its dependencies).
         JavaTrace.log("prepare: step 2 begin")
-        NKLog.i(TAG, "step 2: loading lib${Constants.GAME_LIB_NAME}.so")
-        if (!loadGameNative(context, appInfo)) {
+        NKLog.i(TAG, "step 2: loading lib${game.libName}.so from ${game.packageName}")
+        if (!loadGameNative(context, appInfo, game)) {
             JavaTrace.log("prepare: step 2 FAILED")
-            NKLog.e(TAG, "failed to load lib${Constants.GAME_LIB_NAME}.so")
+            NKLog.e(TAG, "failed to load lib${game.libName}.so")
             return false
         }
         JavaTrace.log("prepare: step 2 ok")
@@ -113,10 +118,7 @@ object GameLoader {
             val saveRoot = Storage.saveRoot(context).absolutePath
             NKLog.i(TAG, "redirecting the game's private storage to $saveRoot")
             JavaTrace.log("launcherfix: game private storage -> $saveRoot")
-            LauncherFix.setDataPaths(
-                "/data/data/${Constants.GAME_PACKAGE}",
-                saveRoot
-            )
+            LauncherFix.setDataPaths(game.privateDataDir, saveRoot)
             LauncherFix.performPatches()
         } catch (e: UnsatisfiedLinkError) {
             JavaTrace.log("prepare: step 3 launcherfix unavailable: $e")
@@ -138,7 +140,8 @@ object GameLoader {
             NKHook.configure(
                 modsDirs.joinToString(";") { it.absolutePath },
                 Storage.saveRoot(context).absolutePath,
-                assetManager
+                assetManager,
+                game.id.id
             )
             JavaTrace.log("prepare: configure returned")
             NKHook.setEnabled(hookEnabled)
@@ -160,16 +163,20 @@ object GameLoader {
 
     // --- native library loading --------------------------------------------
 
-    private fun loadGameNative(context: Context, appInfo: ApplicationInfo): Boolean {
-        val path = GamePackageUtils.getGameLibraryPath(appInfo, Constants.GAME_LIB_NAME)
+    private fun loadGameNative(
+        context: Context,
+        appInfo: ApplicationInfo,
+        game: Constants.Game
+    ): Boolean {
+        val path = GamePackageUtils.getGameLibraryPath(appInfo, game.libName)
         NKLog.i(TAG, "game native library path: $path")
         return try {
-            loadLibraryPath(context, appInfo, Constants.GAME_LIB_NAME, path)
+            loadLibraryPath(context, appInfo, game.libName, path)
             true
         } catch (e: UnsatisfiedLinkError) {
             // A different app's native dir may be outside our linker namespace.
             NKLog.w(TAG, "direct load rejected (${e.message}); copying to cache", e)
-            val copy = copyToCache(context, appInfo, Constants.GAME_LIB_NAME, path)
+            val copy = copyToCache(context, appInfo, game.libName, path)
             NKLog.i(TAG, "retrying from the cache copy: $copy")
             System.load(copy)
             true

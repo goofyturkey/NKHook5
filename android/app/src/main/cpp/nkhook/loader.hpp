@@ -14,13 +14,16 @@
 #include <cstdint>
 #include <string>
 
+#include "signatures.hpp"
+
 namespace nkhook {
 
 // Called from Java once libnative is loaded. `modsDir` is the directory the
 // launcher shows in its mod list; `assetManager` is the launcher's AssetManager
-// (already extended with the game APK's asset path).
+// (already extended with the game APK's asset path). `gameId` selects which
+// game's address table, archive path and identity check the loader uses.
 void configure(const std::string& modsDir, const std::string& dataDir,
-               AAssetManager* assetManager);
+               AAssetManager* assetManager, sig::GameId gameId);
 
 // Resolve libnative and install hooks. Safe to call once.
 bool start();

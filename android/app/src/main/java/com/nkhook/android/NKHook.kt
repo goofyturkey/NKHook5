@@ -26,7 +26,16 @@ object NKHook {
     /** Mirror a Java-side message into the file log (see NKHook.log, native). */
     external fun log(line: String)
 
-    external fun configure(modsDir: String, dataDir: String, assetManager: android.content.res.AssetManager)
+    /**
+     * @param gameId [Constants.GameId.id] -- selects the address table, the
+     *   asset archive and the accepted build on the native side.
+     */
+    external fun configure(
+        modsDir: String,
+        dataDir: String,
+        assetManager: android.content.res.AssetManager,
+        gameId: Int
+    )
 
     /** Returns false if libnative.so is missing or is not the supported build. */
     external fun start(): Boolean

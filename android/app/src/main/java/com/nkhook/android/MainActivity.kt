@@ -28,6 +28,11 @@ class MainActivity : Activity() {
     private lateinit var storageText: TextView
     private lateinit var modList: LinearLayout
     private lateinit var launchButton: Button
+    private lateinit var gameButtons: LinearLayout
+    private lateinit var refreshButton: Button
+
+    /** The game the launcher currently offers to launch. */
+    private var selectedGame: Constants.Game = Constants.defaultGame
 
     /** Runtime-permission request code for shared-storage access (API <= 29). */
     private val reqStorage = 4702
@@ -49,6 +54,10 @@ class MainActivity : Activity() {
         JavaTrace.start(this)
         JavaTrace.log("launcher onCreate")
 
+        selectedGame = Constants.gameById(
+            Constants.GameId.fromId(LauncherSettings.selectedGameId(this))
+        )
+
         val pad = dp(16)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -56,7 +65,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "NKHook5 for Bloons TD 5"
+            text = "NKHook5"
             textSize = 22f
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         })
@@ -70,11 +79,30 @@ class MainActivity : Activity() {
         root.addView(statusText)
 
         launchButton = Button(this).apply {
-            text = "Launch Bloons TD 5"
+            text = "Launch"
             isEnabled = false
             setOnClickListener { launch() }
         }
         root.addView(launchButton)
+
+        // Game picker: every package we know how to rehost. Each button shows
+        // whether that game is installed and at a supported build, and the
+        // selection is remembered.
+        root.addView(TextView(this).apply {
+            text = "Game"
+            textSize = 16f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        })
+        gameButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(gameButtons)
+        refreshGameButtons()
+
+        refreshButton = Button(this).apply {
+            text = "Refresh"
+            setOnClickListener { onRefreshTapped() }
+        }
+        root.addView(refreshButton)
 
         root.addView(TextView(this).apply {
             text = "Storage"
@@ -115,24 +143,6 @@ class MainActivity : Activity() {
             )
         }
         root.addView(modList)
-
-        root.addView(Button(this).apply {
-            text = "Refresh"
-            setOnClickListener {
-                // The log buttons are hidden until Refresh has been pressed
-                // ten times: they are diagnostics, and the launcher should not
-                // open looking like a log viewer.
-                if (++refreshTaps < kRefreshTapsForDiagnostics) {
-                    if (refreshTaps == kRefreshTapsForDiagnostics - 1)
-                        Toast.makeText(
-                            this@MainActivity, "One more…", Toast.LENGTH_SHORT
-                        ).show()
-                } else {
-                    showLogPanel()
-                }
-                refresh()
-            }
-        })
 
         root.addView(TextView(this).apply {
             text = "Diagnostics"
@@ -246,15 +256,16 @@ class MainActivity : Activity() {
     private fun refresh() {
         modList.removeAllViews()
         val pm = packageManager
-        val installed = GamePackageUtils.isGameInstalled(pm)
+        val installed = GamePackageUtils.isGameInstalled(pm, selectedGame)
         val version = if (installed) {
-            val vc = GamePackageUtils.getGameVersionCode(pm)
-            val vn = GamePackageUtils.getGameVersionName(pm)
+            val vc = GamePackageUtils.getGameVersionCode(pm, selectedGame)
+            val vn = GamePackageUtils.getGameVersionName(pm, selectedGame)
             "$vn (code $vc)"
         } else "not installed"
 
         val supported = installed &&
-                GamePackageUtils.getGameVersionCode(pm) == Constants.SUPPORTED_VERSION_CODE
+                GamePackageUtils.getGameVersionCode(pm, selectedGame) ==
+                selectedGame.supportedVersionCode
 
         // Both ABIs are hooked; say which table is in play so a report can be
         // tied to the right libnative.so.
@@ -266,13 +277,16 @@ class MainActivity : Activity() {
         }
 
         statusText.text = buildString {
-            append("Game: $version\n")
+            append("${selectedGame.title}: $version\n")
             append(if (supported) "Supported build ✓\n" else
-                   "WARNING: NKHook5 targets ${Constants.SUPPORTED_VERSION_NAME} " +
-                   "(code ${Constants.SUPPORTED_VERSION_CODE})\n")
+                   "WARNING: NKHook5 targets " +
+                   "${selectedGame.supportedVersionName} " +
+                   "(code ${selectedGame.supportedVersionCode})\n")
             append(abiNote)
         }
+        launchButton.text = "Launch ${selectedGame.title}"
         launchButton.isEnabled = installed
+        refreshGameButtons()
 
         val saveRoot = Storage.saveRoot(this)
         val publicRoot = Storage.publicRoot()
@@ -299,6 +313,40 @@ class MainActivity : Activity() {
                 setPadding(0, dp(8), 0, dp(8))
             })
         }
+    }
+
+    /** Rebuilds the game picker from the currently selected game. */
+    private fun refreshGameButtons() {
+        gameButtons.removeAllViews()
+        for (g in Constants.games) {
+            val label = g.title
+            gameButtons.addView(Button(this).apply {
+                text = label
+                textSize = 12f
+                isSelected = g.id == selectedGame.id
+                isEnabled = GamePackageUtils.isGameInstalled(packageManager, g)
+                setOnClickListener {
+                    selectedGame = g
+                    LauncherSettings.setSelectedGameId(this@MainActivity, g.id.id)
+                    refresh()
+                }
+            })
+        }
+    }
+
+    /**
+     * Refresh press. The log buttons stay hidden until this has been pressed
+     * ten times: they are diagnostics, and the launcher should not open looking
+     * like a log viewer.
+     */
+    private fun onRefreshTapped() {
+        if (++refreshTaps < kRefreshTapsForDiagnostics) {
+            if (refreshTaps == kRefreshTapsForDiagnostics - 1)
+                Toast.makeText(this, "One more…", Toast.LENGTH_SHORT).show()
+        } else {
+            showLogPanel()
+        }
+        refresh()
     }
 
     /** "Safe mode" is the inverted form of the old "Enable mod hooks" tick. */
@@ -371,7 +419,9 @@ class MainActivity : Activity() {
         JavaTrace.reset(this)
         JavaTrace.log("launch: starting the game activity")
         try {
-            startActivity(Intent(this, GameActivity::class.java))
+            val intent = Intent(this, GameActivity::class.java)
+            intent.putExtra(GameActivity.EXTRA_GAME_ID, selectedGame.id.id)
+            startActivity(intent)
         } catch (e: Exception) {
             Toast.makeText(this, "Could not launch: ${e.message}", Toast.LENGTH_LONG).show()
         }

@@ -272,4 +272,134 @@ inline constexpr std::uintptr_t CMainMenuScreen_Phone_LicenseGateTarget = 0x4d24
 
 #endif // NKH_ARCH_AARCH64
 
+// --- per-game selection --------------------------------------------------
+//
+// The launcher rehosts more than one Ninja Kiwi game. They share an engine and
+// a Java shell (both register natives on com/ninjakiwi/MainActivity), but they
+// are separate binaries, so every address above is only valid for the game it
+// was recovered from. A game is selected at runtime (NKHook.configure) and the
+// loader then uses `activeGame()` for the identity check, the archive path and
+// every hook target.
+//
+// A field of 0 means "this game has no such target"; the patch layer already
+// treats 0 as "skip this patch".
+enum class GameId : int {
+    BloonsTD5 = 0,
+    BloonsMonkeyCity = 1,
+};
+
+struct GameSig {
+    const char* name;
+    /// False when this game has no table for the ABI being run. start() then
+    /// refuses to hook rather than using the other ABI's addresses.
+    bool archSupported;
+    std::uint32_t libNativeSize;
+    const char* libNativeBuildId;
+    const char* jetPath;
+    std::uintptr_t openFile;
+    std::uintptr_t fileExists;
+    std::uintptr_t unzippedVtable;
+    std::uintptr_t licensingInit;
+    std::uintptr_t licensingStartLicenseCheck;
+    std::uintptr_t licenseGate;
+    std::uintptr_t licenseGateTarget;
+    std::uintptr_t bloonFactoryCctor;
+    std::uintptr_t towerFactoryCctor;
+    std::uintptr_t weaponFactoryCctor;
+    std::uintptr_t flagRegisterCategory;
+    std::uintptr_t flagLookup;
+};
+
+#if NKH_ARCH_AARCH64
+
+inline constexpr GameSig kBloonsTD5 = {
+    "Bloons TD 5",
+    true,
+    kLibNativeSize,
+    kLibNativeBuildId,
+    "Assets/BTD5.jet",
+    CBaseFileIO_OpenFile,
+    CBaseFileIO_FileExists,
+    CUnzippedFile_VTABLE,
+    CGoogleLicensing_Init,
+    CGoogleLicensing_StartLicenseCheck,
+    CMainMenuScreen_Phone_LicenseGate,
+    CMainMenuScreen_Phone_LicenseGateTarget,
+    CBloonFactory_CCTOR,
+    CTowerFactory_CCTOR,
+    CWeaponFactory_CCTOR,
+    CFlagStringConvertor_RegisterCategory,
+    CFlagStringConvertor_Lookup,
+};
+
+// Bloons Monkey City 1.13 (versionCode 1022447), com.ninjakiwi.monkeycity.
+// Recovered from the two libnative.so files of that build (arm64-v8a and
+// armeabi-v7a); see ANDROID_PORT.md 7.12 for the derivation of each value.
+// Note there is no CBaseFileIO::FileExists in this engine build, and no
+// licence-failure gate (the game has no LicenseScreen), so those are 0.
+inline constexpr GameSig kBloonsMonkeyCity = {
+    "Bloons Monkey City",
+    true,
+    22412664u,
+    "8f0c6c5d2277c728d8b11c73bcf85e07bd7ae09b",
+    "Assets/data.jet",
+    0xb6ce90,   // CBaseFileIO::OpenFile (pretty-string xref, 57 callers)
+    0,          // no CBaseFileIO::FileExists in this build
+    0x153eb28,  // CUnzippedFile vtable (RTTI typeinfo 0x153eba0)
+    0xbbff74,   // CGoogleLicensing::Init
+    0xbc02fc,   // CGoogleLicensing::StartLicenseCheck (state at [this+8])
+    0, 0,       // no licence-failure gate in this game
+    0, 0, 0,    // factory constructors: not derived yet
+    0, 0,       // flag convertor: not derived yet
+};
+
+#else // NKH_ARCH_AARCH64
+
+inline constexpr GameSig kBloonsTD5 = {
+    "Bloons TD 5",
+    true,
+    kLibNativeSize,
+    kLibNativeBuildId,
+    "Assets/BTD5.jet",
+    CBaseFileIO_OpenFile,
+    CBaseFileIO_FileExists,
+    CUnzippedFile_VTABLE,
+    CGoogleLicensing_Init,
+    CGoogleLicensing_StartLicenseCheck,
+    CMainMenuScreen_Phone_LicenseGate,
+    CMainMenuScreen_Phone_LicenseGateTarget,
+    CBloonFactory_CCTOR,
+    CTowerFactory_CCTOR,
+    CWeaponFactory_CCTOR,
+    CFlagStringConvertor_RegisterCategory,
+    CFlagStringConvertor_Lookup,
+};
+
+inline constexpr GameSig kBloonsMonkeyCity = {
+    "Bloons Monkey City",
+    true,
+    14656816u,
+    "dcfe9d052cfa6bbea0ed1a5bf9a87c8951cae5e2",
+    "Assets/data.jet",
+    0x8beb2c,   // CBaseFileIO::OpenFile (pretty-string + write-mode xrefs)
+    0,
+    0xddda00,   // CUnzippedFile vtable (RTTI typeinfo 0xddda3c)
+    0x8fb96c,   // CGoogleLicensing::Init
+    0x8fbc58,   // CGoogleLicensing::StartLicenseCheck (state at [this+4])
+    0, 0,
+    0, 0, 0,
+    0, 0,
+};
+
+#endif // NKH_ARCH_AARCH64
+
+inline GameId g_activeGame = GameId::BloonsTD5;
+
+inline const GameSig& activeGame() {
+    return g_activeGame == GameId::BloonsMonkeyCity ? kBloonsMonkeyCity
+                                                    : kBloonsTD5;
+}
+
+inline void setActiveGame(GameId id) { g_activeGame = id; }
+
 } // namespace nkhook::sig

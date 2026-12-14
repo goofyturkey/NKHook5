@@ -869,6 +869,70 @@ running it again on every surface recreation re-ran the whole load against a
 dead surface. `haltFrameLoop()` cancels the queued Choreographer callback via
 `removeFrameCallback`, so the loop state is deterministic across a pause/resume.
 
+### 7.12 Bloons Monkey City (`com.ninjakiwi.monkeycity`)
+
+The launcher rehosts a second game with the same treatment. Both Ninja Kiwi
+titles are built from one engine and one Java shell -- `libnative.so` registers
+its natives on `com/ninjakiwi/MainActivity` in both -- but they are separate
+binaries, so every address in §3/§7 is only valid for the game it was recovered
+from. `nkhook/signatures.hpp` therefore carries a `GameSig` per game and the
+loader picks one at runtime (`NKHook.configure(..., gameId)`), which also
+selects the asset archive and the accepted build.
+
+| | Bloons TD 5 | Bloons Monkey City |
+| --- | --- | --- |
+| package | `com.ninjakiwi.bloonstd5` | `com.ninjakiwi.monkeycity` |
+| supported build | 4.8 (1022593) | 1.13 (1022447) |
+| archive | `Assets/BTD5.jet` | `Assets/data.jet` |
+| arm64 file / span | 12,016,952 B | 22,412,664 B / 23,906,200 B |
+| arm64 build id | `b77ff25b0b85415b` | `8f0c6c5d2277c728d8b11c73bcf85e07bd7ae09b` |
+| v7a file / span | 8,685,808 B | 14,656,816 B / 15,500,932 B |
+| v7a build id | `83ae8c1c70122496` | `dcfe9d052cfa6bbea0ed1a5bf9a87c8951cae5e2` |
+
+Recovered Monkey City values (all confirmed against the two reference
+`libnative.so` files):
+
+- `CBaseFileIO::OpenFile` -- arm64 `0xb6ce90`, v7a `0x8beb2c`. Both are the
+  function that references its own pretty string
+  (`IFile *CBaseFileIO::OpenFile(...)`) and the
+  `Attempted to open file (%s) in write mode ...` literal, and both dispatch
+  through `[this]`'s vtable before comparing the mode against 4/2.
+- `CUnzippedFile` vtable -- arm64 `0x153eb28`, v7a `0xddda00` (RTTI typeinfo
+  `0x153eba0` / `0xddda3c`). The destructor (`0xcb2cc0` / `0x9b0adc`) frees
+  `[this+8]` / `[this+4]`, the size getter (`0xcb2d98` / `0x9b0b5a`) reads
+  `[this+0x20]` / `[this+0x18]`, and the path getter (`0xcb2d90` / `0x9b0b56`)
+  returns `this+0x28` / `this+0x1c` -- i.e. exactly the predicted LP64/ILP32
+  layouts, so `kPredicted*` needs no per-game variant.
+- `CGoogleLicensing::Init` -- arm64 `0xbbff74`, v7a `0x8fb96c`;
+  `CGoogleLicensing::StartLicenseCheck` -- arm64 `0xbc02fc`, v7a `0x8fbc58`.
+  The state field is `[this+8]` (arm64) / `[this+4]` (v7a), matching the
+  existing `kStateOffset`; `GetReason` (`0xbc04b4`) reads `[this+0xc]`, so
+  `kReasonOffset` is right too. There is no `LicenseScreen` in this game, so
+  the licence-failure gate is 0 and that patch is skipped.
+- `CBaseFileIO::FileExists` is absent from this engine build (no pretty string,
+  no symbol), so `fileExistsHook` is not installed; it is diagnostics-only.
+- The factory-constructor and flag-convertor addresses are not yet derived, so
+  those two patch groups report "no Android address yet" and are skipped. Mod
+  archives, JSON merging and `.rxml` text still work; only *custom flag name*
+  registration is unavailable until those are filled in.
+
+Two things had to change to make a second game possible at all:
+
+- **The size guard.** `verifyLibNative` compared the mapped PT_LOAD span
+  against the file size with a fixed 1 MiB tolerance. Monkey City's `.bss` is
+  1.5 MiB (arm64) / 0.8 MiB (v7a), so the arm64 build would have been rejected
+  as "wrong game version". The tolerance now scales with the binary (12.5%,
+  1 MiB floor); the build id remains the authoritative check.
+- **The Java shell.** `com.ninjakiwi.MainActivity` now reads an `EXTRA_GAME_ID`
+  intent extra and answers `getBundleName()` / `getVersionNumber()` /
+  `getVersionName()` from it, so the engine is told the package and version of
+  the game it was actually borrowed from. The launcher offers one button per
+  entry in `Constants.games` and remembers the selection.
+
+`LauncherFix` needs no per-game table: Monkey City's `libnative.so` contains no
+`/data/data/...` literal at all (only the bare package name, in a JNI class
+path), so its PLT rewrite simply has nothing to match.
+
 ## 8. Fidelity notes / known simplifications
 
 - `ServeXML` ports `ReflectedDocument` (`util/Xml/ReflectedDocument.cpp`):

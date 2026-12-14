@@ -16,21 +16,21 @@ import android.os.Build
 object GamePackageUtils {
     private const val TAG = "NKHook5Launcher"
 
-    fun isGameInstalled(pm: PackageManager): Boolean = try {
-        pm.getPackageInfo(Constants.GAME_PACKAGE, 0)
+    fun isGameInstalled(pm: PackageManager, game: Constants.Game): Boolean = try {
+        pm.getPackageInfo(game.packageName, 0)
         true
     } catch (e: PackageManager.NameNotFoundException) {
         false
     }
 
-    fun getGameVersionCode(pm: PackageManager): Long {
-        val info = pm.getPackageInfo(Constants.GAME_PACKAGE, 0)
+    fun getGameVersionCode(pm: PackageManager, game: Constants.Game): Long {
+        val info = pm.getPackageInfo(game.packageName, 0)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
         else @Suppress("DEPRECATION") info.versionCode.toLong()
     }
 
-    fun getGameVersionName(pm: PackageManager): String =
-        pm.getPackageInfo(Constants.GAME_PACKAGE, 0).versionName ?: "?"
+    fun getGameVersionName(pm: PackageManager, game: Constants.Game): String =
+        pm.getPackageInfo(game.packageName, 0).versionName ?: "?"
 
     /** Absolute path of lib<name>.so inside the game's APK / native lib dir. */
     fun getGameLibraryPath(appInfo: ApplicationInfo, name: String): String {
@@ -62,7 +62,7 @@ object GamePackageUtils {
      */
     fun gameAssetManager(context: Context, packageInfo: PackageInfo): AssetManager? {
         try {
-            val game = context.createPackageContext(Constants.GAME_PACKAGE, 0)
+            val game = context.createPackageContext(packageInfo.packageName, 0)
             NKLog.i(TAG, "game assets resolved via createPackageContext")
             return game.assets
         } catch (e: Exception) {

@@ -87,8 +87,11 @@ bool LicenseSpoof::Apply() {
 
     bool any = false;
 
+    const sig::GameSig& game = sig::activeGame();
+
     // 1. The check itself: answer "licensed" without entering Java.
-    if (hookRva(base, sig::CGoogleLicensing_StartLicenseCheck,
+    if (game.licensingStartLicenseCheck != 0 &&
+        hookRva(base, game.licensingStartLicenseCheck,
                 reinterpret_cast<void*>(&startLicenseCheck), nullptr)) {
         any = true;
     } else {
@@ -96,7 +99,8 @@ bool LicenseSpoof::Apply() {
     }
 
     // 2. Init: keep the RegisterNatives call, then force the state.
-    if (hookRva(base, sig::CGoogleLicensing_Init,
+    if (game.licensingInit != 0 &&
+        hookRva(base, game.licensingInit,
                 reinterpret_cast<void*>(&initHook),
                 reinterpret_cast<void**>(&g_origInit))) {
         any = true;
@@ -109,9 +113,9 @@ bool LicenseSpoof::Apply() {
     //    license check" and pushes LicenseScreen). Rewriting it as an
     //    unconditional branch to the same target makes that block unreachable.
     //    v7a: 2-byte `cbnz` -> 2-byte `b.n`; arm64: 4-byte `tbnz` -> 4-byte `b`.
-    if (sig::CMainMenuScreen_Phone_LicenseGate != 0) {
-        std::uintptr_t gate = base + sig::CMainMenuScreen_Phone_LicenseGate;
-        std::uintptr_t target = base + sig::CMainMenuScreen_Phone_LicenseGateTarget;
+    if (game.licenseGate != 0) {
+        std::uintptr_t gate = base + game.licenseGate;
+        std::uintptr_t target = base + game.licenseGateTarget;
         bool written = false;
 #if NKH_ARCH_AARCH64
         std::int64_t off = static_cast<std::int64_t>(target - gate);
@@ -131,8 +135,8 @@ bool LicenseSpoof::Apply() {
         if (written) {
             NKH_LOGI("license: CMainMenuScreen_Phone licence gate bypassed "
                      "(libnative+0x%lx -> libnative+0x%lx)",
-                     (unsigned long)sig::CMainMenuScreen_Phone_LicenseGate,
-                     (unsigned long)sig::CMainMenuScreen_Phone_LicenseGateTarget);
+                     (unsigned long)game.licenseGate,
+                     (unsigned long)game.licenseGateTarget);
             any = true;
         } else {
             NKH_LOGW("license: could not rewrite the CMainMenuScreen_Phone "
