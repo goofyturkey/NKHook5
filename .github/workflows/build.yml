@@ -51,7 +51,24 @@ jobs:
           exit $rc
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel 2>&1 |
+            Tee-Object -FilePath build.log
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0) {
+            # Surface compiler/linker errors as annotations (job logs are not
+            # always retrievable through the API)
+            Get-Content build.log |
+              Select-String -Pattern 'error [A-Z]+[0-9]+|error MSB[0-9]+' |
+              Select-Object -Last 40 | ForEach-Object {
+                Write-Host "::error title=Build::$($_.Line.Trim())"
+              }
+            Get-Content build.log -Tail 20 | ForEach-Object {
+              Write-Host "::error title=Build tail::$_"
+            }
+          }
+          exit $rc
 
       - name: Smoke test the DevKit CLI
         run: build\DevKit\Release\DevKit.exe --help
