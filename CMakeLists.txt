@@ -144,8 +144,11 @@ if(NOT jsonspirit_POPULATED)
     FetchContent_Populate(jsonspirit)
     set(BUILD_STATIC_LIBRARIES ON)
     set(BUILD_STATIC_LIBS ON)
-    set(JSON_SPIRIT_DEMOS OFF)
-    set(JSON_SPIRIT_TESTS OFF)
+    # CACHE+FORCE: json_spirit declares cmake_minimum_required(2.8.6), so its
+    # option() calls ignore normal variables (CMP0077 old) and would otherwise
+    # build its demos/tests (which don't find the Boost headers here)
+    set(JSON_SPIRIT_DEMOS OFF CACHE BOOL "" FORCE)
+    set(JSON_SPIRIT_TESTS OFF CACHE BOOL "" FORCE)
     add_subdirectory(${jsonspirit_SOURCE_DIR} ${jsonspirit_BINARY_DIR})
     target_include_directories(json_spirit PUBLIC ${jsonspirit_SOURCE_DIR})
     target_link_libraries(json_spirit PRIVATE Boost::config Boost::smart_ptr Boost::spirit Boost::variant)

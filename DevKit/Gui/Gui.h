@@ -1,5 +1,13 @@
 #pragma once
 
+//Windows.h brings min/max macros (and a pile of declarations the DevKit
+//does not need) that break later includes such as CLI11 and rapidxml
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <Windows.h>
 
 //The NKHook5 DevKit graphical frontend. Runs the same features as the CLI,
