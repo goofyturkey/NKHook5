@@ -911,10 +911,31 @@ Recovered Monkey City values (all confirmed against the two reference
   the licence-failure gate is 0 and that patch is skipped.
 - `CBaseFileIO::FileExists` is absent from this engine build (no pretty string,
   no symbol), so `fileExistsHook` is not installed; it is diagnostics-only.
-- The factory-constructor and flag-convertor addresses are not yet derived, so
-  those two patch groups report "no Android address yet" and are skipped. Mod
-  archives, JSON merging and `.rxml` text still work; only *custom flag name*
-  registration is unavailable until those are filled in.
+- Factory constructors -- arm64 tower `0x687940` / weapon `0x68a330` / bloon
+  `0x68e700`, v7a tower `0x4ef3f0` / weapon `0x4f1f80` / bloon `0x4f63d4`.
+  These are the functions `CBloonsTD5Game::LoadContent` calls right after
+  allocating each factory (v7a call sites `0x4ed906` / `0x4ed914` / `0x4ed922`,
+  allocation sizes `0x84` / `0x68` / `0x64`). Each writes its base vtable from
+  a PC-relative literal first (tower `0x4ef404` -> `0xdb43e0`,
+  `CBaseFactory<STowerInfo, CBaseTower>`) and then overwrites it with the
+  concrete vtable through a GOT global:
+
+  ```
+  ldr rX,[pc,#imm]; add rX,pc; ldr rY,[rX]; add rY,#8; str rY,[this]
+  ```
+
+  The literal holds `GOT slot - pc_of_add`: the tower ctor's
+  `ldr r2,[pc,#-0x10c]` at `0x4ef568` resolves to `0xde6ba8`, whose content is
+  `0xdb581c`, and `+8` is the `CTowerFactory` vtable `0xdb5824`. The upgrade
+  (`0x4f7218`, called at `0x4ed93e`, alloc `0x54`, vtable `0xdb58fc`) and
+  bloon-ability (`0x4f732c`, called at `0x4ed9f2`, alloc `0x64`, vtable
+  `0xdb53d8`) constructors are not hooked -- nothing needs their `this` -- but
+  they are recorded in `signatures.hpp` so the mapping stays complete.
+- `CFlagStringConvertor::RegisterCategory` -- arm64 `0x696140`, v7a `0x4fc758`
+  (25 call sites, all in the per-category registration functions);
+  `CFlagStringConvertor::Lookup` -- arm64 `0x6831f8`, v7a `0x4ebcdc`, which
+  calls the v7a `GetCategoryPtr` `0x4ebed8` (the counterpart of arm64
+  `0x6834f8`, called from `0x6831f8`).
 
 Two things had to change to make a second game possible at all:
 
@@ -928,6 +949,25 @@ Two things had to change to make a second game possible at all:
   `getVersionName()` from it, so the engine is told the package and version of
   the game it was actually borrowed from. The launcher offers one button per
   entry in `Constants.games` and remembers the selection.
+- **The Monkey City shell classes.** Monkey City's engine resolves two classes
+  BTD5's does not, and registers four `PlayServicesInterface` methods where
+  BTD5 registers two. `Stubs.kt` therefore also provides `NKLoginWebView`
+  (`<init> ()V`, `showWithQuery (Ljava/lang/String;IIII)V`,
+  `injectJavascript (Ljava/lang/String;)V`, `show ()V`, `hide ()V`,
+  `setImmersiveFlags ()V`, plus the four `RegisterNatives` entries
+  `ManualClose` / `DidHide` / `LoginFailed` / `UrlRequested`) and
+  `NKUserCentrics` (`<init> ()V`, `configureOptions (Ljava/lang/String;Z)V`,
+  `showConsentUI (Z)V`, plus the five `RegisterNatives` entries).
+  `PlayServicesInterface` gains `PlayServices_FriendsCompleted` /
+  `PlayServices_SendInvitesCompleted` / `PlayServices_ReceivedInvite`, and
+  `MainActivity` gains `nativeRatingPromptResult (I)V` (registered by
+  `C_PlatformRatingInterface` on the cached `MainActivity` class) and the
+  five-`String` `showRatingPrompt` overload.
+  `GetPlayerDetails` / `GetFriendDetails` are the one place the games disagree:
+  BTD5 resolves both as `()V`, Monkey City resolves them returning
+  `PlayServicesInterface$PlayerDetails`. The JVM separates the two by
+  descriptor, so the void functions stay and the object-returning forms are
+  emitted under the same names through renamed property getters.
 
 `LauncherFix` needs no per-game table: Monkey City's `libnative.so` contains no
 `/data/data/...` literal at all (only the bare package name, in a JNI class
