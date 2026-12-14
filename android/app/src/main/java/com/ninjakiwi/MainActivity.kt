@@ -611,6 +611,29 @@ class MainActivity : Activity() {
     fun showRatingPrompt() { /* no-op */ }
 
     /**
+     * `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V`
+     * — the rating prompt the engine opens through `C_PlatformRatingInterface`.
+     * The no-arg form above is what Bloons TD 5 resolves; Monkey City's engine
+     * resolves this five-string overload instead, and a `GetMethodID` miss here
+     * throws `NoSuchMethodError` that CheckJNI turns into a fatal abort.
+     */
+    fun showRatingPrompt(
+        title: String?,
+        message: String?,
+        positive: String?,
+        negative: String?,
+        neutral: String?
+    ) { /* no-op */ }
+
+    /**
+     * `(I)V` — registered natively by `C_PlatformRatingInterface` on the
+     * cached `com/ninjakiwi/MainActivity` class (not on its own class). The
+     * engine binds the name to its rating-result implementation, so the class
+     * must declare it or `RegisterNatives` throws.
+     */
+    private external fun nativeRatingPromptResult(result: Int)
+
+    /**
      * `(Landroid/content/Intent;I)V` — same signature as the framework method,
      * so this is an override; the engine resolves it by name on the activity
      * class and the lookup must still succeed.

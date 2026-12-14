@@ -387,8 +387,27 @@ inline constexpr GameSig kBloonsMonkeyCity = {
     0x8fb96c,   // CGoogleLicensing::Init
     0x8fbc58,   // CGoogleLicensing::StartLicenseCheck (state at [this+4])
     0, 0,
-    0, 0, 0,
-    0, 0,
+    // Factory constructors. Each is the function CBloonsTD5Game::LoadContent
+    // calls right after allocating the factory object, so these are the
+    // addresses the game actually reaches (v7a call sites in LoadContent:
+    // 0x4ed906/0x4ed914/0x4ed922, allocation sizes 0x84/0x68/0x64).
+    //
+    // Each ctor first installs its *base* vtable with a PC-relative literal
+    // (e.g. tower 0x4ef404 -> 0xdb43e0, CBaseFactory<STowerInfo, CBaseTower>),
+    // then overwrites it with the concrete vtable loaded through a GOT global:
+    //   ldr rX,[pc,#imm]; add rX,pc; ldr rY,[rX]; add rY,#8; str rY,[this]
+    // The literal holds `GOT slot - pc_of_add`, e.g. tower `ldr r2,[pc,#-0x10c]`
+    // at 0x4ef568 -> 0xde6ba8 -> 0xdb581c, `+8` -> CTowerFactory 0xdb5824.
+    //
+    // The other two factories are not hooked (nothing needs their `this`), but
+    // they are recorded here so the mapping stays complete: upgrade
+    // 0x4f7218 (0x4ed93e, alloc 0x54, vtable 0xdb58fc) and bloon-ability
+    // 0x4f732c (0x4ed9f2, alloc 0x64, vtable 0xdb53d8).
+    0x4f63d4,   // CBloonFactory constructor (vtable 0xdb5438)
+    0x4ef3f0,   // CTowerFactory constructor (vtable 0xdb5824)
+    0x4f1f80,   // CWeaponFactory constructor (vtable 0xdb5934)
+    0x4fc758,   // CFlagStringConvertor::RegisterCategory
+    0x4ebcdc,   // CFlagStringConvertor::Lookup
 };
 
 #endif // NKH_ARCH_AARCH64

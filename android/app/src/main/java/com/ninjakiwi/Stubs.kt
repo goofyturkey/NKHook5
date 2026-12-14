@@ -202,7 +202,26 @@ class PlayServicesInterface {
      */
     external fun PlayServices_LoginCompleted(result: Int, message: String?)
 
+    /**
+     * `(Ljava/lang/String;Ljava/lang/String;)V` — Bloons TD 5's second entry.
+     * Monkey City registers a different second entry (see below) but keeps the
+     * class name, so both are declared.
+     */
     external fun PlayServices_GotPlayerDetails(playerId: String?, displayName: String?)
+
+    // ---- Monkey City additions -------------------------------------------
+    // Bloons Monkey City 1.13 registers four methods on this class (arm64
+    // `0x153b318`). A name the engine binds that is not declared here makes the
+    // whole RegisterNatives call throw `NoSuchMethodError`.
+
+    /** `([Lcom/ninjakiwi/PlayServicesInterface$PlayerDetails;)V` */
+    external fun PlayServices_FriendsCompleted(friends: Array<PlayerDetails>)
+
+    /** `(Ljava/util/ArrayList;)V` */
+    external fun PlayServices_SendInvitesCompleted(invites: java.util.ArrayList<Any>?)
+
+    /** `(Ljava/lang/String;Ljava/lang/String;)V` */
+    external fun PlayServices_ReceivedInvite(playerId: String?, displayName: String?)
 
     /**
      * Up-calls the engine resolves on this class, recovered from the armeabi-v7a
@@ -218,6 +237,21 @@ class PlayServicesInterface {
     fun GetPlayerDetails() { /* no-op */ }
 
     fun GetFriendDetails() { /* no-op */ }
+
+    // Monkey City's engine resolves these two *names* with an object-returning
+    // signature (`()Lcom/ninjakiwi/PlayServicesInterface$PlayerDetails;`),
+    // while Bloons TD 5 resolves the same names as `()V`. The JVM keeps them
+    // apart by descriptor, so both are emitted: the functions above are `()V`
+    // and these getters carry the object descriptor under the same name.
+    // A `GetMethodID` miss throws `NoSuchMethodError`, which CheckJNI turns
+    // into a fatal abort on the engine's next JNI call, so both are needed.
+    @get:JvmName("GetPlayerDetails")
+    val localPlayerDetails: PlayerDetails
+        get() = PlayerDetails()
+
+    @get:JvmName("GetFriendDetails")
+    val localFriendDetails: PlayerDetails
+        get() = PlayerDetails()
 
     fun OpenAchievementView() { /* no-op */ }
 
@@ -262,6 +296,79 @@ class PlayServicesInterface {
         var playerID: String = ""
         var displayName: String = ""
     }
+}
+
+/**
+ * Login web view (`C_NKLoginWebView_android`).
+ *
+ * Bloons Monkey City's engine resolves `com/ninjakiwi/NKLoginWebView`, constructs
+ * it with `<init> ()V`, then calls `showWithQuery`, `injectJavascript`, `show`
+ * and `hide` by name+signature. The four `RegisterNatives` entries
+ * (`ManualClose`, `DidHide`, `LoginFailed`, `UrlRequested`) are bound as native
+ * methods, so all of them must be declared or registration throws.
+ *
+ * Nothing here talks to a server: the launcher has no Ninja Kiwi account
+ * backend, so the view is inert.
+ */
+class NKLoginWebView {
+    /** `()V` */
+    constructor()
+
+    // RegisterNatives table (4 entries), arm64 `0x1539ee0`.
+    private external fun ManualClose()
+    private external fun DidHide()
+    private external fun LoginFailed()
+
+    /** `(Ljava/lang/String;)Z` */
+    private external fun UrlRequested(url: String?): Boolean
+
+    /** `(Ljava/lang/String;IIII)V` — query + four int parameters. */
+    fun showWithQuery(
+        query: String?, a: Int, b: Int, c: Int, d: Int
+    ) { /* no login backend */ }
+
+    /** `(Ljava/lang/String;)V` */
+    fun injectJavascript(script: String?) { /* no-op */ }
+
+    /** `()V` */
+    fun show() { /* no-op */ }
+
+    /** `()V` */
+    fun hide() { /* no-op */ }
+
+    /** `()V` — also resolved by the engine. */
+    fun setImmersiveFlags() { /* no-op */ }
+}
+
+/**
+ * Consent / TCF string collector (`NK_Usercentrics`).
+ *
+ * Constructed with `<init> ()V`, then the engine calls `configureOptions` and
+ * `showConsentUI`. The five `RegisterNatives` entries are bound as native
+ * methods and must be declared.
+ */
+class NKUserCentrics {
+    /** `()V` */
+    constructor()
+
+    // RegisterNatives table (5 entries), arm64 `0x153ad68`.
+    private external fun nativeConsentCollectedSuccess()
+    private external fun nativeConsentReadySuccess()
+    private external fun nativeConsentReadyFailure()
+
+    /** `(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)V` */
+    private external fun nativeServiceConsent(
+        service: String?, consent: Boolean, a: String?, b: String?
+    )
+
+    /** `(Ljava/lang/String;)V` */
+    private external fun nativeTCFString(tcf: String?)
+
+    /** `(Ljava/lang/String;Z)V` */
+    fun configureOptions(options: String?, flag: Boolean) { /* no-op */ }
+
+    /** `(Z)V` */
+    fun showConsentUI(flag: Boolean) { /* no-op */ }
 }
 
 /**
