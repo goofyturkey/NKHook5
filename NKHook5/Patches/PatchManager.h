@@ -11,7 +11,8 @@ namespace NKHook5
             static inline std::vector<class IPatch*>* patches = new std::vector<class IPatch*>();
         public:
             static void ApplyAll();
-            static void ApplyPatch(class IPatch* toAdd);
+            // Returns true when the patch was applied successfully
+            static bool ApplyPatch(class IPatch* toAdd);
         };
     }
 }

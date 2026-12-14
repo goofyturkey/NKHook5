@@ -125,6 +125,34 @@ void ModInfo::Initialize(nlohmann::json infoJson)
 			}
 		}
 	}
+	// Which games this mod supports, e.g. "games": ["BTD5", "BMC"].
+	// Missing/empty means "every game".
+	if (infoJson.contains("games"))
+	{
+		if (infoJson["games"].is_array())
+		{
+			for (const auto& game : infoJson["games"])
+			{
+				if (game.is_string())
+				{
+					this->games.push_back(game);
+				}
+				else
+				{
+					Print(LogLevel::ERR, "'games' must only contain strings!");
+					break;
+				}
+			}
+		}
+		else if (infoJson["games"].is_string())
+		{
+			this->games.push_back(infoJson["games"]);
+		}
+		else
+		{
+			Print(LogLevel::ERR, "'games' must be a string or a list of strings!");
+		}
+	}
 }
 nlohmann::json ModInfo::Serialize() {
 	nlohmann::json result;
@@ -170,6 +198,9 @@ nlohmann::json ModInfo::Serialize() {
 	if (!this->incompatibilites.empty()) {
 		result["incompatibilities"] = this->incompatibilites;
 	}
+	if (!this->games.empty()) {
+		result["games"] = this->games;
+	}
 	return result;
 }
 
@@ -210,6 +241,11 @@ const std::optional<LoadOrder> ModInfo::GetLoadOrder() const
 const std::optional<std::vector<std::string>> ModInfo::GetIncompatibilites() const
 {
 	return this->incompatibilites;
+}
+
+const std::vector<std::string>& ModInfo::GetGames() const
+{
+	return this->games;
 }
 
 void ModInfo::SetName(std::string value) {

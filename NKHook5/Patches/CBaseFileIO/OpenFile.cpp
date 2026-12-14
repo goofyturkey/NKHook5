@@ -12,6 +12,7 @@
 #include "../../Classes/CUnzippedFile.h"
 #include "../../Classes/CZipFile.h"
 #include "../../Classes/IFile.h"
+#include "../../Games/GameProfile.h"
 #include "../../Signatures/Signature.h"
 
 #include <filesystem>
@@ -32,6 +33,8 @@ namespace NKHook5::Patches::CBaseFileIO
 
 	static uint64_t o_func;
 	static Classes::CZipFile* assetsArchive;
+	static bool archiveInitDone = false;
+	static bool archiveReady = false;
 	Classes::IFile* __fastcall cb_hook(Classes::CBaseFileIO* pCBaseFileIO, int pad, const nfw::string& assetPath, int policy, int eFileOpenMode) {
 		//return PLH::FnCast(o_func, cb_hook)(pCBaseFileIO, pad, assetPath, policy, eFileOpenMode);
 		/*
@@ -43,14 +46,30 @@ namespace NKHook5::Patches::CBaseFileIO
 
 		Classes::CUnzippedFile* pAsset = nullptr;
 
-		nfw::string archivePath = "./Assets/BTD5.jet";
-		if (assetsArchive == nullptr) {
-			assetsArchive = new Classes::CZipFile();
-			assetsArchive->Open(archivePath);
+		//The archive helpers call into game code by signature; only use them when safe
+		if (!archiveInitDone) {
+			archiveInitDone = true;
+			const bool zipAvailable =
+				Signatures::GetAddressOf(Sigs::CZipFile_CCTOR) != nullptr &&
+				Signatures::GetAddressOf(Sigs::CZipFile_Open) != nullptr &&
+				Signatures::GetAddressOf(Sigs::CZipFile_LoadFrom) != nullptr;
+			if (zipAvailable) {
+				const std::string archivePath = Games::Games::GetAssetArchive();
+				if (!archivePath.empty()) {
+					assetsArchive = new Classes::CZipFile();
+					assetsArchive->Open(nfw::string(archivePath.c_str()));
+					archiveReady = true;
+				}
+			}
+			if (!archiveReady) {
+				Print(LogLevel::WARNING, "Asset archive unavailable, file passthrough only");
+			}
 		}
 
 		nfw::string error;
-		pAsset = assetsArchive->LoadFrom(assetPath, error);
+		if (archiveReady) {
+			pAsset = assetsArchive->LoadFrom(assetPath, error);
+		}
 #ifdef _DEBUG
 		if (error.length() > 0) {
 			Print(LogLevel::ERR, "%s", error.c_str());

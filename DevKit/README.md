@@ -30,7 +30,7 @@ To test your mod, run the following command:
 ```
 devkit.exe --run-mod <mod-name>
 ```
-This will launch BTD5 with the specified mod loaded.
+This will launch your configured game (Bloons TD 5 or Bloons Monkey City) with the specified mod loaded.
 
 # Packaging your mod
 To create a mod package to distribute your mod, run the following command:

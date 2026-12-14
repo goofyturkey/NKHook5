@@ -14,7 +14,7 @@ using namespace Common::Logging;
 using namespace Common::Logging::Logger;
 namespace fs = std::filesystem;
 
-RunMod::RunMod() : Feature("run_mod", "Runs BTD5 with a given mod")
+RunMod::RunMod() : Feature("run_mod", "Runs the configured game (BTD5/BMC) with a given mod")
 {
 
 }

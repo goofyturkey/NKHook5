@@ -10,6 +10,7 @@
 #include <libhat/Scanner.hpp>
 
 #include <cassert>
+#include <cstdio>
 #include <vector>
 
 #define INRANGE(x,a,b)	(x >= a && x <= b) 
@@ -58,6 +59,23 @@ size_t Utils::FindPattern(size_t rangeStart, size_t rangeEnd, std::string_view p
 		Print(LogLevel::ERR, "Sig failed with '%s' (%s)", pattern.data(), magic_enum::enum_name<hat::signature_parse_error>(sig.error()).data());
 	}
 	return 0;
+}
+
+size_t Utils::FindPatternAnywhere(std::string_view pattern) {
+	return FindPattern(GetModuleBase(), GetModuleEnd(), pattern);
+}
+
+size_t Utils::FindStringInModule(std::string_view text) {
+	//Convert the raw string into an IDA-style byte pattern (RTTI type names
+	//live in .rdata, so a whole-module scan is required to find them)
+	std::string pattern;
+	pattern.reserve(text.size() * 3);
+	for (const unsigned char c : text) {
+		char encoded[4];
+		snprintf(encoded, sizeof(encoded), "%02x ", c);
+		pattern += encoded;
+	}
+	return FindPatternAnywhere(pattern);
 }
 
 std::string Utils::GetTypeName(void* object)

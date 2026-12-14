@@ -1,6 +1,10 @@
 #include "PatchManager.h"
 #include <iostream>
 
+#include "../Games/GameProfile.h"
+
+#include <Logging/Logger.h>
+
 #include "CApp/Init_Debugger_Patch.h"
 #include "CApplyStatusEffectTask/Fire.h"
 #include "CBaseFileIO/FileExists.h"
@@ -43,60 +47,75 @@
 #include "Unknown/WinMain.h"
 
 using namespace NKHook5::Patches;
+using namespace Common::Logging::Logger;
 
 void PatchManager::ApplyAll()
 {
-    PatchManager::ApplyPatch(new CApp::Init_Debugger_Patch());
-    PatchManager::ApplyPatch(new CApplyStatusEffectTask::Fire());
-    PatchManager::ApplyPatch(new CBaseFileIO::FileExists());
-    PatchManager::ApplyPatch(new CBaseFileIO::OpenFile());
-    //PatchManager::ApplyPatch(new CBasePositionableObject::Constructor());
-    PatchManager::ApplyPatch(new CBloon::Update());
-    PatchManager::ApplyPatch(new CBloonFactory::Constructor());
-    PatchManager::ApplyPatch(new CBloonsBaseScreen::Init());
-    PatchManager::ApplyPatch(new CBloonsTD5Game::Constructor());
-    PatchManager::ApplyPatch(new CBloonsTD5Game::LoadAssets());
-    PatchManager::ApplyPatch(new CCollectableTask::Clone());
-    PatchManager::ApplyPatch(new CCollectableTask::Update());
-	PatchManager::ApplyPatch(new CDGSplashScreen::Init());
-	PatchManager::ApplyPatch(new CEffectTask::FireAt());
-    PatchManager::ApplyPatch(new CEffectTask::ReadTask_Patch());
-    PatchManager::ApplyPatch(new CFlagStringConvertor::FlagToString());
-    PatchManager::ApplyPatch(new CFlagStringConvertor::LoadCategory());
-    PatchManager::ApplyPatch(new CFlagStringConvertor::StringToFlag());
-    //PatchManager::ApplyPatch(new CGameScreen::Init());
-    PatchManager::ApplyPatch(new CPlayerProfileV1::InternalLoad());
-    //PatchManager::ApplyPatch(new CPlayerProfileV1::Save());
-    PatchManager::ApplyPatch(new CProjectile::Clone());
-    PatchManager::ApplyPatch(new CProjectile::Update());
-    PatchManager::ApplyPatch(new CSettingsScreen::InitLayout());
-    //PatchManager::ApplyPatch(new CSettingsScreen::Input());
-    //PatchManager::ApplyPatch(new CSettingsScreen::Process());
-    PatchManager::ApplyPatch(new CTextureManager::GetSpriteInfoPtr());
-    PatchManager::ApplyPatch(new CTowerFactory::Constructor());
-    //PatchManager::ApplyPatch(new CTowerFactory::GetTowerName());
-    //PatchManager::ApplyPatch(new CWeapon::Fire());
-    PatchManager::ApplyPatch(new CWeaponFactory::Constructor());
-    PatchManager::ApplyPatch(new CWeaponFactory::ParseTask());
-    PatchManager::ApplyPatch(new CZipFile::LoadFrom());
-    PatchManager::ApplyPatch(new C_GameSFXManager::Play());
-    //PatchManager::ApplyPatch(new GLRenderLayer::Draw());
-    PatchManager::ApplyPatch(new OpenGL::Swapbuffers());
-    PatchManager::ApplyPatch(new Screens::GetScreenForParadigm());
-    PatchManager::ApplyPatch(new Unknown::CrtMalloc());
-    //PatchManager::ApplyPatch(new Unknown::GetDeltaLock60FPS());
-    PatchManager::ApplyPatch(new Unknown::WinMain());
+    size_t attempted = 0;
+    auto apply = [&attempted](IPatch* patch) {
+        attempted++;
+        PatchManager::ApplyPatch(patch);
+    };
+
+    apply(new CApp::Init_Debugger_Patch());
+    apply(new CApplyStatusEffectTask::Fire());
+    apply(new CBaseFileIO::FileExists());
+    apply(new CBaseFileIO::OpenFile());
+    //apply(new CBasePositionableObject::Constructor());
+    apply(new CBloon::Update());
+    apply(new CBloonFactory::Constructor());
+    apply(new CBloonsBaseScreen::Init());
+    apply(new CBloonsTD5Game::Constructor());
+    apply(new CBloonsTD5Game::LoadAssets());
+    apply(new CCollectableTask::Clone());
+    apply(new CCollectableTask::Update());
+	apply(new CDGSplashScreen::Init());
+	apply(new CEffectTask::FireAt());
+    apply(new CEffectTask::ReadTask_Patch());
+    apply(new CFlagStringConvertor::FlagToString());
+    apply(new CFlagStringConvertor::LoadCategory());
+    apply(new CFlagStringConvertor::StringToFlag());
+    //apply(new CGameScreen::Init());
+    apply(new CPlayerProfileV1::InternalLoad());
+    //apply(new CPlayerProfileV1::Save());
+    apply(new CProjectile::Clone());
+    apply(new CProjectile::Update());
+    apply(new CSettingsScreen::InitLayout());
+    //apply(new CSettingsScreen::Input());
+    //apply(new CSettingsScreen::Process());
+    apply(new CTextureManager::GetSpriteInfoPtr());
+    apply(new CTowerFactory::Constructor());
+    //apply(new CTowerFactory::GetTowerName());
+    //apply(new CWeapon::Fire());
+    apply(new CWeaponFactory::Constructor());
+    apply(new CWeaponFactory::ParseTask());
+    apply(new CZipFile::LoadFrom());
+    apply(new C_GameSFXManager::Play());
+    //apply(new GLRenderLayer::Draw());
+    apply(new OpenGL::Swapbuffers());
+    apply(new Screens::GetScreenForParadigm());
+    apply(new Unknown::CrtMalloc());
+    //apply(new Unknown::GetDeltaLock60FPS());
+    apply(new Unknown::WinMain());
+
+    const size_t applied = PatchManager::patches->size();
+    Print(LogLevel::INFO, "Applied %zu/%zu patches for %s", applied, attempted, Games::Games::Get().name);
+    if (applied < attempted) {
+        Print(LogLevel::WARNING, "%zu patch(es) could not be applied (missing signature or hook failure) - their features are disabled", attempted - applied);
+    }
 }
 
-void PatchManager::ApplyPatch(IPatch* toAdd)
+bool PatchManager::ApplyPatch(IPatch* toAdd)
 {
     if(toAdd->Apply())
     {
         PatchManager::patches->push_back(toAdd);
         std::cout << "Successfully applied \'" << toAdd->GetName() << "\' patch!" << std::endl;
+        return true;
     }
     else
     {
         std::cout << "Failed to apply patch: " << toAdd->GetName() << std::endl;
+        return false;
     }
 }

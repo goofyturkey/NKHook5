@@ -6,6 +6,7 @@
 #include <Logging/Logger.h>
 
 #include "Extensions/StatusEffect/StatusDefinitionsExt.h"
+#include "Games/GameProfile.h"
 #include "Patches/PatchManager.h"
 #include "Signatures/Signature.h"
 
@@ -47,7 +48,10 @@ int initialize() {
         Print(LogLevel::INFO, "Launching mod: %s", testModDir->c_str());
     }
 
-    Print(LogLevel::INFO, "Searching signatures...");
+    Print(LogLevel::INFO, "Detecting game...");
+    NKHook5::Games::Games::Detect();
+    const NKHook5::Games::GameProfile& gameProfile = NKHook5::Games::Games::Get();
+    Print(LogLevel::INFO, "Searching signatures for %s...", gameProfile.name);
     NKHook5::Signatures::FindAll();
     Print(LogLevel::INFO, "Search complete! (Please report any search issues!!!)");
 

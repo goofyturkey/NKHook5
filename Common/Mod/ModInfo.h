@@ -25,6 +25,7 @@ namespace Common {
 			std::string github;
 			std::optional<LoadOrder> loadOrder;
 			std::vector<std::string> incompatibilites;
+			std::vector<std::string> games;
 		public:
 			ModInfo();
 			explicit ModInfo(nlohmann::json);
@@ -40,6 +41,9 @@ namespace Common {
 			[[nodiscard]] const std::string& GetGithub() const;
 			[[nodiscard]] const std::optional<LoadOrder> GetLoadOrder() const;
 			[[nodiscard]] const std::optional<std::vector<std::string>> GetIncompatibilites() const;
+			// Games this mod supports (from the modinfo's "games" field).
+			// Empty means the mod supports every game.
+			[[nodiscard]] const std::vector<std::string>& GetGames() const;
 
 			void SetName(std::string);
 			void SetDescription(std::string);

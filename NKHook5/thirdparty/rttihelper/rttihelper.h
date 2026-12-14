@@ -98,7 +98,8 @@ namespace h_rtti
 		// Convert the string to an IDA pattern so that we can pattern scan it
 		std::string ida_pattern = bytes_to_ida_pattern((byte*)type_descriptor_name.data(), type_descriptor_name.size());
 
-		auto rtti_type_descriptor = (uintptr_t)NKHook5::Utils::FindPattern(ida_pattern);
+		// RTTI type descriptors live in .rdata, NOT .text, so scan the whole module image
+		auto rtti_type_descriptor = (uintptr_t)NKHook5::Utils::FindPatternAnywhere(ida_pattern);
 		if (!rtti_type_descriptor) {
 			return 0;
 		}
@@ -108,8 +109,11 @@ namespace h_rtti
 
 		// We only need to get xrefs that are inside the .rdata section (there sometimes are xrefs in .text, so we have to filter them out)
 		uintptr_t rdata_start = 0, rdata_size = 0;
-		if (!get_section_info(base_address, ".rdata", rdata_start, rdata_size))
-			return 0;
+		if (!get_section_info(base_address, ".rdata", rdata_start, rdata_size)) {
+			// Some binaries name their read-only data differently; fall back to the whole image
+			rdata_start = base_address;
+			rdata_size = NKHook5::Utils::GetBaseModuleSize();
+		}
 
 		// Get all xrefs to the type_descriptor
 		const std::vector<uintptr_t> xrefs = get_xrefs_to(rtti_type_descriptor, rdata_start, rdata_size);

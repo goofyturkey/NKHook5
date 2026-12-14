@@ -78,8 +78,12 @@ namespace NKHook5::Patches::CZipFile
 				pAsset->fileContent = contentCopy;
 				pAsset->fileSize = servedAsset->GetData().size();
 			}
-			else {
+			else if (Signatures::GetAddressOf(Sigs::CUnzippedFile_CCTOR) != nullptr) {
 				pAsset = new Classes::CUnzippedFile(servedAsset);
+			}
+			else {
+				//Creating the file object requires a game constructor we couldn't find
+				Print(LogLevel::DEBUG, "CUnzippedFile signature missing, cannot inject '%s'", assetPath.c_str());
 			}
 		}
 

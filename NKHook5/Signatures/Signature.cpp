@@ -1,14 +1,25 @@
 #include "Signature.h"
 
 #include "../Utils.h"
+#include "../Games/GameProfile.h"
 
 #include <Logging/Logger.h>
 
 #include <magic_enum/magic_enum.hpp>
 #include <magic_enum/magic_enum_utility.hpp>
+#include <nlohmann/json.hpp>
 
 #include <map>
 #include <cstdarg>
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <vector>
 
 #include <rttihelper.h>
 
@@ -38,7 +49,370 @@ void* Signatures::FindFirst(int count, ...) {
 	return result;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Cross-game signature resolution                                            */
+/*                                                                            */
+/* NKHook5 supports multiple games (Bloons TD 5 & Bloons Monkey City). Byte   */
+/* patterns are tried first; anything that still fails can be supplied or     */
+/* discovered through:                                                        */
+/*   - NKHook5.signatures.json (external overrides, per game)                 */
+/*   - RTTI-driven constructor discovery (game-agnostic)                      */
+/* -------------------------------------------------------------------------- */
+namespace
+{
+	namespace fs = std::filesystem;
+
+	std::map<Sigs, nlohmann::json> overrideMap;
+
+	bool EqualsIgnoreCase(const std::string& left, const std::string& right)
+	{
+		return left.size() == right.size() &&
+			std::equal(left.begin(), left.end(), right.begin(), right.end(), [](unsigned char a, unsigned char b) {
+				return std::tolower(a) == std::tolower(b);
+			});
+	}
+
+	fs::path FindOverrideFile()
+	{
+		const char* fileName = "NKHook5.signatures.json";
+		std::error_code ec;
+
+		// The game's working directory (where the DLLs are installed)
+		fs::path cwdFile = fs::current_path(ec) / fileName;
+		if (!ec && fs::exists(cwdFile, ec)) {
+			return cwdFile;
+		}
+
+		// Next to NKHook5.dll itself
+		HMODULE self = nullptr;
+		if (GetModuleHandleExA(
+				GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+				reinterpret_cast<LPCSTR>(&Signatures::FindFirst),
+				&self)) {
+			char buffer[MAX_PATH]{};
+			if (GetModuleFileNameA(self, buffer, MAX_PATH)) {
+				fs::path dllFile = fs::path(buffer).parent_path() / fileName;
+				if (fs::exists(dllFile, ec)) {
+					return dllFile;
+				}
+			}
+		}
+		return {};
+	}
+
+	void LoadOverrides()
+	{
+		const fs::path file = FindOverrideFile();
+		if (file.empty()) {
+			return;
+		}
+
+		std::ifstream stream(file);
+		if (!stream) {
+			Print(LogLevel::WARNING, "Could not open signature overrides '%s'", file.string().c_str());
+			return;
+		}
+		nlohmann::json root;
+		try {
+			stream >> root;
+		}
+		catch (const std::exception& ex) {
+			Print(LogLevel::ERR, "Failed to parse signature overrides '%s': %s", file.string().c_str(), ex.what());
+			return;
+		}
+		if (!root.is_object()) {
+			Print(LogLevel::ERR, "Signature overrides '%s' must contain a JSON object", file.string().c_str());
+			return;
+		}
+
+		const std::string gameTag = Games::Games::Get().shortName;
+		size_t loaded = 0;
+		for (auto it = root.begin(); it != root.end(); ++it) {
+			const auto sig = magic_enum::enum_cast<Sigs>(it.key());
+			if (!sig.has_value()) {
+				Print(LogLevel::WARNING, "Signature override '%s' is not a known signature name, ignoring", it.key().c_str());
+				continue;
+			}
+
+			const nlohmann::json& value = it.value();
+			if (value.is_object()) {
+				// Game-scoped overrides: {"common": ..., "BTD5": ..., "BMC": ...}
+				// "common"/"any"/"*" applies everywhere; the current game wins over it
+				nlohmann::json selected;
+				for (auto section = value.begin(); section != value.end(); ++section) {
+					const std::string& scope = section.key();
+					if (EqualsIgnoreCase(scope, "common") || scope == "any" || scope == "*") {
+						selected = section.value();
+					}
+				}
+				for (auto section = value.begin(); section != value.end(); ++section) {
+					if (EqualsIgnoreCase(section.key(), gameTag)) {
+						selected = section.value();
+					}
+				}
+				if (selected.is_null()) {
+					Print(LogLevel::WARNING, "Signature override '%s' has no section for game '%s'", it.key().c_str(), gameTag.c_str());
+					continue;
+				}
+				overrideMap[*sig] = selected;
+				loaded++;
+			}
+			else {
+				overrideMap[*sig] = value;
+				loaded++;
+			}
+		}
+		if (loaded > 0) {
+			Print(LogLevel::INFO, "Loaded %zu signature override(s) for %s from '%s'", loaded, gameTag.c_str(), file.string().c_str());
+		}
+	}
+
+	bool IsPrologueAt(uintptr_t address)
+	{
+		const uint8_t* bytes = reinterpret_cast<const uint8_t*>(address);
+		return bytes[0] == 0x55 && bytes[1] == 0x8B && bytes[2] == 0xEC;
+	}
+
+	/* Walks backwards from an address inside a function to find where it starts */
+	uintptr_t FindFunctionStart(uintptr_t innerAddress)
+	{
+		uintptr_t textStart = 0, textSize = 0;
+		const uintptr_t moduleBase = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
+		if (!h_rtti::get_section_info(moduleBase, ".text", textStart, textSize)) {
+			textStart = Utils::GetModuleBase();
+			textSize = Utils::GetBaseModuleSize();
+		}
+		if (innerAddress < textStart || innerAddress >= textStart + textSize) {
+			return 0;
+		}
+		const uintptr_t floor = innerAddress - textStart > 0x800 ? innerAddress - 0x800 : textStart;
+
+		// Preferred: the nearest preceding 'push ebp; mov ebp, esp' prologue.
+		// This engine's builds are compiled with frame pointers, so this hits nearly always.
+		for (uintptr_t address = innerAddress; address > floor; --address) {
+			if (IsPrologueAt(address)) {
+				return address;
+			}
+		}
+
+		// Fallback: functions without a prologue are preceded by INT3 padding
+		uintptr_t address = innerAddress;
+		while (address > floor) {
+			--address;
+			if (*reinterpret_cast<const uint8_t*>(address) == 0xCC) {
+				return address + 1;
+			}
+		}
+		return 0;
+	}
+
+	/*
+	 * Finds a class's complete-object constructor without knowing any byte pattern:
+	 * the constructor is (almost) the only function that writes the class's vtable
+	 * pointer into an object near its start. Destructors do the same, but they are
+	 * reachable through the vtable's first two slots and are excluded explicitly.
+	 */
+	void* FindClassConstructor(const std::string& className)
+	{
+		const size_t vtable = h_rtti::get_vtable(className);
+		if (!vtable) {
+			Print(LogLevel::WARNING, "No RTTI vtable found for class '%s'", className.c_str());
+			return nullptr;
+		}
+
+		void* dtorComplete = reinterpret_cast<void**>(vtable)[0];
+		void* dtorDeleting = reinterpret_cast<void**>(vtable)[1];
+
+		uintptr_t textStart = 0, textSize = 0;
+		const uintptr_t moduleBase = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
+		if (!h_rtti::get_section_info(moduleBase, ".text", textStart, textSize)) {
+			textStart = Utils::GetModuleBase();
+			textSize = Utils::GetBaseModuleSize();
+		}
+
+		// Encode the 4-byte vtable address as a pattern so we can find writes to it
+		std::string vtablePattern;
+		{
+			char encoded[4];
+			for (int i = 0; i < 4; i++) {
+				snprintf(encoded, sizeof(encoded), "%02x ", static_cast<unsigned int>((vtable >> (i * 8)) & 0xFF));
+				vtablePattern += encoded;
+			}
+		}
+
+		void* best = nullptr;
+		uintptr_t bestOffset = UINTPTR_MAX;
+		std::vector<uintptr_t> candidates;
+		uintptr_t search = textStart;
+		const uintptr_t textEnd = textStart + textSize;
+		while (search < textEnd) {
+			const uintptr_t xref = Utils::FindPattern(search, textEnd, vtablePattern);
+			if (!xref) {
+				break;
+			}
+			search = xref + 1;
+
+			const uintptr_t functionStart = FindFunctionStart(xref);
+			if (!functionStart) {
+				continue;
+			}
+			// Destructors also write the vtable; skip them
+			if (functionStart == reinterpret_cast<uintptr_t>(dtorComplete) ||
+				functionStart == reinterpret_cast<uintptr_t>(dtorDeleting)) {
+				continue;
+			}
+			// Constructors assign the vtable within their first instructions
+			const uintptr_t offset = xref - functionStart;
+			if (offset > 0x100) {
+				continue;
+			}
+
+			if (std::find(candidates.begin(), candidates.end(), functionStart) == candidates.end()) {
+				candidates.push_back(functionStart);
+			}
+			// The complete-object constructor writes the vtable earlier than
+			// copy constructors or other helpers do
+			if (offset < bestOffset) {
+				bestOffset = offset;
+				best = reinterpret_cast<void*>(functionStart);
+			}
+		}
+
+		if (!best) {
+			Print(LogLevel::WARNING, "Could not locate the constructor of '%s' via its vtable", className.c_str());
+			return nullptr;
+		}
+		if (candidates.size() > 1) {
+			Print(LogLevel::WARNING, "Multiple constructor candidates for '%s', using the earliest vtable write", className.c_str());
+		}
+		Print(LogLevel::INFO, "Found constructor of '%s' via RTTI at %p (vtable write at +0x%zx)", className.c_str(), best, bestOffset);
+		return best;
+	}
+
+	void* ResolveOverrideValue(const std::string& spec)
+	{
+		auto withPrefix = [&spec](const char* prefix) -> std::optional<std::string> {
+			const std::string token(prefix);
+			if (spec.size() > token.size() && spec.compare(0, token.size(), token) == 0) {
+				return spec.substr(token.size());
+			}
+			return std::nullopt;
+		};
+
+		// "rtti:ClassName" -> the class's vtable
+		if (auto value = withPrefix("rtti:")) {
+			return reinterpret_cast<void*>(h_rtti::get_vtable(*value));
+		}
+		// "ctor:ClassName" -> the class's constructor, discovered via RTTI
+		if (auto value = withPrefix("ctor:")) {
+			return FindClassConstructor(*value);
+		}
+		// "vtable:ClassName:INDEX" -> a specific virtual function
+		if (auto value = withPrefix("vtable:")) {
+			const size_t colon = value->rfind(':');
+			if (colon == std::string::npos || colon == 0 || colon + 1 >= value->size()) {
+				Print(LogLevel::ERR, "Malformed vtable override '%s' (expected vtable:ClassName:INDEX)", spec.c_str());
+				return nullptr;
+			}
+			const std::string className = value->substr(0, colon);
+			const int index = std::atoi(value->substr(colon + 1).c_str());
+			const size_t vtable = h_rtti::get_vtable(className);
+			if (!vtable || index < 0) {
+				return nullptr;
+			}
+			return *reinterpret_cast<void**>(vtable + (sizeof(void*) * index));
+		}
+		// Plain byte pattern (optionally prefixed with "pattern:")
+		std::string pattern = spec;
+		if (auto value = withPrefix("pattern:")) {
+			pattern = *value;
+		}
+		return reinterpret_cast<void*>(Utils::FindPattern(pattern));
+	}
+
+	void* ResolveOverride(const nlohmann::json& value)
+	{
+		if (value.is_string()) {
+			return ResolveOverrideValue(value.get<std::string>());
+		}
+		if (value.is_array()) {
+			// A list of patterns, first match wins
+			for (const auto& entry : value) {
+				if (!entry.is_string()) {
+					continue;
+				}
+				if (void* address = ResolveOverrideValue(entry.get<std::string>())) {
+					return address;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	void ApplyOverrides()
+	{
+		for (const auto& [sig, value] : overrideMap) {
+			void* address = ResolveOverride(value);
+			if (address) {
+				pointerMap[sig] = address;
+				Print(LogLevel::INFO, "Signature '%s' resolved from the override file", magic_enum::enum_name(sig).data());
+			}
+			else {
+				Print(LogLevel::WARNING, "Signature override for '%s' did not resolve", magic_enum::enum_name(sig).data());
+			}
+		}
+	}
+
+	// Entries derived from a vtable + slot index (the VT_IDX assignments in
+	// FindAll) are recomputed so they follow overridden vtables
+	void RecomputeVTableDerived()
+	{
+		struct Derived
+		{
+			Sigs derived;
+			Sigs vtable;
+			size_t index;
+		};
+		static const Derived derivations[] = {
+			{ Sigs::CApplyStatusEffectTask_Fire, Sigs::CApplyStatusEffectTask_VTable, 50 },
+			{ Sigs::CDGSplashScreen_Init, Sigs::CDGSplashScreen_VTable, 2 },
+			{ Sigs::CDGSplashScreen_Hide, Sigs::CDGSplashScreen_VTable, 5 },
+			{ Sigs::CProjectile_Clone, Sigs::CProjectile_VTable, 47 },
+			{ Sigs::CProjectile_Update, Sigs::CProjectile_VTable, 2 },
+			{ Sigs::CSettingsScreen_Hide, Sigs::CSettingsScreen_VTable, 5 },
+			{ Sigs::CSettingsScreen_Process, Sigs::CSettingsScreen_VTable, 16 },
+		};
+		for (const Derived& entry : derivations) {
+			const auto vtable = pointerMap.find(entry.vtable);
+			if (vtable != pointerMap.end() && vtable->second != nullptr) {
+				pointerMap[entry.derived] = *reinterpret_cast<void**>(
+					reinterpret_cast<uintptr_t>(vtable->second) + (sizeof(void*) * entry.index));
+			}
+		}
+	}
+
+	void ApplyFallbacks()
+	{
+		// The game constructor (which loads the mods) has no RTTI to hook directly,
+		// but it can be discovered through the game class's vtable on builds where
+		// its byte pattern doesn't match (e.g. Bloons Monkey City).
+		if (pointerMap[Sigs::CBloonsTD5Game_CCTOR] == nullptr) {
+			const auto& profile = Games::Games::Get();
+			for (const std::string& className : profile.gameClasses) {
+				if (void* constructor = FindClassConstructor(className)) {
+					pointerMap[Sigs::CBloonsTD5Game_CCTOR] = constructor;
+					Print(LogLevel::INFO, "Signature 'CBloonsTD5Game_CCTOR' discovered via RTTI (%s)", className.c_str());
+					break;
+				}
+			}
+		}
+	}
+}
+
 void Signatures::FindAll() {
+	// External overrides (NKHook5.signatures.json) are loaded up-front and win
+	// over the built-in patterns below
+	LoadOverrides();
 	/* CApp */
 	pointerMap[Sigs::CApp_Init_Debugger_Patch] = Signatures::FindFirst(1, "ff 15 ? ? ? ? 85 c0 74 ? e8");
 	/* CApplyStatusEffectTask */
@@ -400,12 +774,29 @@ void Signatures::FindAll() {
 		"55 8b ec ff 75 08 e8 f0 ff ff ff 59 5d c3"
 	);
 
-	magic_enum::enum_for_each<Sigs>([](auto val){
+	// Second chance for anything the built-in patterns missed: external overrides,
+	// then RTTI-based discovery for the game-critical signatures
+	ApplyOverrides();
+	RecomputeVTableDerived();
+	ApplyFallbacks();
+
+	const auto& profile = Games::Games::Get();
+	size_t foundCount = 0;
+	size_t totalCount = 0;
+	magic_enum::enum_for_each<Sigs>([&](auto val){
+		totalCount++;
 		if (!GetAddressOf(val)) {
 			std::string_view enumName = magic_enum::enum_name<Sigs>(val);
 			Print(LogLevel::ERR, "Failed to find sig '%s'", enumName.data());
 		}
+		else {
+			foundCount++;
+		}
 	});
+	Print(LogLevel::INFO, "Resolved %zu/%zu signatures for %s", foundCount, totalCount, profile.name);
+	if (foundCount < totalCount) {
+		Print(LogLevel::WARNING, "Missing signatures disable their related patches. Extra patterns can be supplied via NKHook5.signatures.json (see README)");
+	}
 }
 
 void* Signatures::GetAddressOf(Sigs sig)

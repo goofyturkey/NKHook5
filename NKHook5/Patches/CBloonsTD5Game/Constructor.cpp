@@ -4,8 +4,10 @@
 #include <Extensions/ExtensionManager.h>
 
 #include "../../Assets/AssetServer.h"
+#include "../../Assets/CustomAssetLoader.h"
 #include "../../Assets/ModAssetSource.h"
 #include "../../Classes/CBloonsTD5Game.h"
+#include "../../Games/GameProfile.h"
 #include "../../Signatures/Signature.h"
 
 #include <filesystem>
@@ -31,7 +33,7 @@ namespace NKHook5
             static void* __fastcall cb_hook(Classes::CBloonsTD5Game* gameInstance) {
                 Print("Game Instance: %p", gameInstance);
                 g_appPtr = gameInstance;
-                Print("Game load started");
+                Print("Game load started (%s)", Games::Games::Get().name);
                 Print("Loading Mods...");
                 fs::path cwd = fs::current_path();
                 fs::path modsDir = cwd / "Mods";
@@ -46,6 +48,14 @@ namespace NKHook5
                         ModAssetSource* source = new ModAssetSource(mod);
                         std::shared_ptr<ModArchive> modArch = source->GetModArch();
                         const ModInfo& modInfo = modArch->GetInfo();
+                        // Skip mods that don't support the game we're running in
+                        const std::vector<std::string>& modGames = modInfo.GetGames();
+                        if (!Games::Games::MatchesAny(modGames)) {
+                            Print(LogLevel::WARNING, "Skipping mod '%s' - it does not support %s",
+                                modInfo.GetName().c_str(), Games::Games::Get().shortName);
+                            delete source;
+                            continue;
+                        }
                         const std::optional<LoadOrder>& order = modInfo.GetLoadOrder();
                         if (order.has_value())
                             sources[*order].push_back(source);
@@ -106,6 +116,13 @@ namespace NKHook5
                     }
                 }
                 Print("Mods loaded!");
+                // If the LoadAssets patch could not be applied (its signature is
+                // missing on this game build), preload the extension documents
+                // from here instead so mods still get their base data
+                if (GetAddressOf(Sigs::CBloonsTD5Game_LoadAssets) == nullptr) {
+                    Print(LogLevel::WARNING, "LoadAssets signature unavailable - preloading extension documents from the constructor");
+                    Assets::LoadCustomAssetDocuments();
+                }
                 return PLH::FnCast(o_func, &cb_hook)(gameInstance);
             }
 

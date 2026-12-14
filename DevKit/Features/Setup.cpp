@@ -3,6 +3,8 @@
 
 #include <Logging/Logger.h>
 
+#include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <filesystem>
 
@@ -58,6 +60,7 @@ void Setup::Run(std::vector<std::string> args) {
 		Print(LogLevel::INFO, "Current settings:");
 		SETUP_SETTING_CHECK("Game Directory", "gameDir");
 		SETUP_SETTING_CHECK("Executable Name", "exeName");
+		SETUP_SETTING_CHECK("Game", "game");
 		SETUP_SETTING_CHECK("DRM Variant", "drm");
 	}
 	else {
@@ -72,7 +75,7 @@ void Setup::Run(std::vector<std::string> args) {
 	if (!HAS_SETTING("gameDir") || !HAS_SETTING("exeName") || clearSettings) {
 		bool retry = true;
 		do {
-			std::string exeStrPath = AskStr("Please enter your BTD5 exe full path (Do not include quotes! >> \" <<)");
+			std::string exeStrPath = AskStr("Please enter your game exe full path, Bloons TD 5 or Bloons Monkey City (Do not include quotes! >> \" <<)");
 			fs::path exePath = fs::path(exeStrPath);
 			if (fs::exists(exePath)) {
 				settings["gameDir"] = exePath.parent_path().string();
@@ -84,9 +87,25 @@ void Setup::Run(std::vector<std::string> args) {
 			}
 		} while (retry);
 	}
-	if (!HAS_SETTING("drm") || clearSettings) {
+	if (!HAS_SETTING("drm") || !HAS_SETTING("game") || clearSettings) {
 		std::string exeName = settings["exeName"];
-		if (exeName == "BTD5-Win.exe") {
+		std::string exeLower = exeName;
+		std::transform(exeLower.begin(), exeLower.end(), exeLower.begin(), [](unsigned char c) {
+			return static_cast<char>(std::tolower(c));
+		});
+
+		//Which game is this exe for?
+		if (exeLower.find("monkeycity") != std::string::npos || exeLower.find("bmc") != std::string::npos) {
+			settings["game"] = "BMC";
+		}
+		else if (exeLower.find("btd5") != std::string::npos || exeLower.find("bloonstd5") != std::string::npos) {
+			settings["game"] = "BTD5";
+		}
+		else {
+			settings["game"] = "UNKNOWN";
+		}
+
+		if (exeName == "BTD5-Win.exe" || exeName == "MonkeyCity-Win.exe") {
 			settings["drm"] = "STEAM";
 		}
 		else if (exeName == "BTD5-Kong.exe") {
