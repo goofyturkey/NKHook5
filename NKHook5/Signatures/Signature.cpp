@@ -349,9 +349,24 @@ namespace
 		return nullptr;
 	}
 
+	// True for the explicit "disable"/"off"/"disabled" override value
+	bool IsDisableSpec(const nlohmann::json& value)
+	{
+		if (!value.is_string()) {
+			return false;
+		}
+		const std::string spec = value.get<std::string>();
+		return spec == "disable" || spec == "off" || spec == "disabled";
+	}
+
 	void ApplyOverrides()
 	{
 		for (const auto& [sig, value] : overrideMap) {
+			// Explicit disables are applied in ApplyDisableOverrides() after
+			// every resolution step, so skip them here (they don't resolve).
+			if (IsDisableSpec(value)) {
+				continue;
+			}
 			void* address = ResolveOverride(value);
 			if (address) {
 				pointerMap[sig] = address;
@@ -388,6 +403,20 @@ namespace
 				pointerMap[entry.derived] = *reinterpret_cast<void**>(
 					reinterpret_cast<uintptr_t>(vtable->second) + (sizeof(void*) * entry.index));
 			}
+		}
+	}
+
+	// Runs after every resolution step (patterns, overrides, vtable
+	// recomputation, RTTI fallbacks) so an explicit disable always wins and
+	// nothing re-derives the entry afterwards.
+	void ApplyDisableOverrides()
+	{
+		for (const auto& [sig, value] : overrideMap) {
+			if (!IsDisableSpec(value)) {
+				continue;
+			}
+			pointerMap[sig] = nullptr;
+			Print(LogLevel::INFO, "Signature '%s' disabled by NKHook5.signatures.json", magic_enum::enum_name(sig).data());
 		}
 	}
 
@@ -779,6 +808,7 @@ void Signatures::FindAll() {
 	ApplyOverrides();
 	RecomputeVTableDerived();
 	ApplyFallbacks();
+	ApplyDisableOverrides();
 
 	const auto& profile = Games::Games::Get();
 	size_t foundCount = 0;

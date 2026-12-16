@@ -22,10 +22,20 @@ namespace NKHook5
 
             static uint64_t o_func;
             static void __fastcall cb_hook(Classes::CBloonsTD5Game* gameInstance) {
+                //Custom-asset loading must never throw into the game's own
+                //LoadAssets call - log and continue with the vanilla path.
+                try {
                 Print(LogLevel::INFO, "Loading custom assets...");
                 Print(LogLevel::INFO, "CWD: %s", std::filesystem::current_path().string().c_str());
                 Assets::LoadCustomAssetDocuments();
                 Print(LogLevel::INFO, "%s began loading assets...", Games::Games::Get().name);
+                }
+                catch (const std::exception& ex) {
+                    Print(LogLevel::ERR, "Custom asset loading failed, continuing vanilla: %s", ex.what());
+                }
+                catch (...) {
+                    Print(LogLevel::ERR, "Custom asset loading failed with an unknown error, continuing vanilla");
+                }
                 ((void(__thiscall*)(void*))o_func)(gameInstance);
                 Print(LogLevel::INFO, "%s assets loaded!", Games::Games::Get().name);
             }

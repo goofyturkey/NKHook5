@@ -107,6 +107,10 @@ void PatchManager::ApplyAll()
 
 bool PatchManager::ApplyPatch(IPatch* toAdd)
 {
+    //PolyHook (and pattern-derived byte patches) can throw; one bad patch
+    //must degrade to "disabled" instead of taking the whole game down.
+    try
+    {
     if(toAdd->Apply())
     {
         PatchManager::patches->push_back(toAdd);
@@ -116,6 +120,17 @@ bool PatchManager::ApplyPatch(IPatch* toAdd)
     else
     {
         std::cout << "Failed to apply patch: " << toAdd->GetName() << std::endl;
+        return false;
+    }
+    }
+    catch (const std::exception& ex)
+    {
+        std::cout << "Failed to apply patch: " << toAdd->GetName() << " (" << ex.what() << ")" << std::endl;
+        return false;
+    }
+    catch (...)
+    {
+        std::cout << "Failed to apply patch: " << toAdd->GetName() << " (unknown exception)" << std::endl;
         return false;
     }
 }

@@ -64,6 +64,10 @@ to `NKHook5.dll` (or in the game's working directory):
 * Prefixes: `pattern:` (explicit byte pattern), `rtti:` (class vtable),
   `ctor:` (constructor found via RTTI vtable writes), `vtable:` (virtual function
   by index).
+* The value `"disable"` (or `"off"`/`"disabled"`) turns a signature off
+  entirely — its patch is skipped. Handy to isolate a signature that matches
+  the wrong place on a game build, per game:
+  `"CApp_Init_Debugger_Patch": { "BMC": "disable" }`.
 
 # Startup list
 NKHook5 changes how Bloons TD 5 loads in a few ways, heres a list comparing vanilla to NKH5.

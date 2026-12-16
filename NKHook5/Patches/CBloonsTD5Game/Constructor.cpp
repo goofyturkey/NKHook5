@@ -31,6 +31,11 @@ namespace NKHook5
 
             static uint64_t o_func;
             static void* __fastcall cb_hook(Classes::CBloonsTD5Game* gameInstance) {
+                //Mod loading runs inside the game's constructor call; an
+                //exception escaping here would propagate into game code and
+                //terminate the process. Catch everything and still run the
+                //original constructor so the game boots.
+                try {
                 Print("Game Instance: %p", gameInstance);
                 g_appPtr = gameInstance;
                 Print("Game load started (%s)", Games::Games::Get().name);
@@ -122,6 +127,13 @@ namespace NKHook5
                 if (GetAddressOf(Sigs::CBloonsTD5Game_LoadAssets) == nullptr) {
                     Print(LogLevel::WARNING, "LoadAssets signature unavailable - preloading extension documents from the constructor");
                     Assets::LoadCustomAssetDocuments();
+                }
+                }
+                catch (const std::exception& ex) {
+                    Print(LogLevel::ERR, "Mod loading failed, continuing without mods: %s", ex.what());
+                }
+                catch (...) {
+                    Print(LogLevel::ERR, "Mod loading failed with an unknown error, continuing without mods");
                 }
                 return PLH::FnCast(o_func, &cb_hook)(gameInstance);
             }
