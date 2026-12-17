@@ -8,6 +8,7 @@
 #include <Logging/Logger.h>
 
 #include <filesystem>
+#include <vector>
 
 using namespace Common;
 using namespace Common::Files;
@@ -66,10 +67,20 @@ void UpdateMod::Run(std::vector<std::string> args) {
 		}
 		fs::copy_file(vanillaAsset, modCopyPath);
 	}
-	fs::path jetPath = modVanillaPath / "BTD5.jet";
-	if (fs::exists(jetPath)) {
+	//Extract every game archive we copied over (BTD5 uses BTD5.jet,
+	//Bloons Monkey City ships a differently named archive)
+	std::vector<fs::path> jetPaths;
+	for (const auto& jetEntry : fs::directory_iterator(modVanillaPath)) {
+		if (!jetEntry.is_directory() && jetEntry.path().extension() == ".jet") {
+			jetPaths.push_back(jetEntry.path());
+		}
+	}
+	for (const fs::path& jetPath : jetPaths) {
 		JetFile jetFile;
-		jetFile.Open(jetPath);
+		if (!jetFile.Open(jetPath)) {
+			Print(LogLevel::ERR, "Failed to open '%s'", jetPath.string().c_str());
+			continue;
+		}
 		index = 0;
 		size_t jetFileCount = jetFile.GetSize();
 		for (const auto& entryName : jetFile.GetEntries()) {

@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.17)
 project(NKHook5 VERSION 1.0 LANGUAGES CXX)
 
 include(FetchContent)
+# CMake 4.x refuses projects declaring cmake_minimum_required < 3.5 (several
+# FetchContent dependencies still do); 3.5 is the documented escape hatch
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP")
 
@@ -23,7 +26,7 @@ EXECUTE_PROCESS(
       ERROR_QUIET
       OUTPUT_STRIP_TRAILING_WHITESPACE)
 
-add_compile_definitions(NKHOOK_BUILD_TAG=0.10.2)
+add_compile_definitions(NKHOOK_BUILD_TAG=0.11.0)
 add_compile_definitions(NKHOOK_BUILD_VERSION=${NKHOOK_BUILD_VERSION})
 add_compile_definitions(_ITERATOR_DEBUG_LEVEL=0)
 add_compile_options(/openmp)
@@ -107,7 +110,9 @@ endif()
 FetchContent_Declare(
     libhat
     GIT_REPOSITORY https://github.com/BasedInc/libhat.git
-    GIT_TAG master
+    # Pinned: newer libhat renamed hat::signature_parse_error, which Utils.cpp
+    # uses for its parse-error messages
+    GIT_TAG 4b5a34c189234e3839b7c3b4c6c49bb1572889a7
 )
 FetchContent_GetProperties(libhat)
 if(NOT libhat_POPULATED)
@@ -138,9 +143,14 @@ FetchContent_GetProperties(jsonspirit)
 if(NOT jsonspirit_POPULATED)
     FetchContent_Populate(jsonspirit)
     set(BUILD_STATIC_LIBRARIES ON)
-    set(BUILD_STATIC_LIBS ON)
-    set(JSON_SPIRIT_DEMOS OFF)
-    set(JSON_SPIRIT_TESTS OFF)
+    # CACHE+FORCE: json_spirit declares cmake_minimum_required(2.8.6), so its
+    # option() calls ignore normal variables (CMP0077 old). Without this it
+    # builds SHARED, and with no exported symbols no import .lib is written,
+    # breaking the NKHook5 link; its demos/tests would also be built without
+    # the Boost headers.
+    set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
+    set(JSON_SPIRIT_DEMOS OFF CACHE BOOL "" FORCE)
+    set(JSON_SPIRIT_TESTS OFF CACHE BOOL "" FORCE)
     add_subdirectory(${jsonspirit_SOURCE_DIR} ${jsonspirit_BINARY_DIR})
     target_include_directories(json_spirit PUBLIC ${jsonspirit_SOURCE_DIR})
     target_link_libraries(json_spirit PRIVATE Boost::config Boost::smart_ptr Boost::spirit Boost::variant)

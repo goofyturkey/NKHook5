@@ -1,4 +1,5 @@
 #include "MergedDocument.h"
+#include <stdexcept>
 
 #include <Logging/Logger.h>
 
@@ -10,12 +11,14 @@ MergedDocument::MergedDocument()
 }
 
 nlohmann::ordered_json Merge(nlohmann::ordered_json base, nlohmann::ordered_json next, MergeMode mode) {
-	nlohmann::json result = base;
+	//ordered_json (not json): keeps insertion order and avoids the
+	//push_back overload ambiguity that plain json triggers on GCC/clang
+	nlohmann::ordered_json result = base;
 	if (next.is_null()) {
 		if (result.is_null()) {
 			Print(LogLevel::WARNING, "Please don't merge null documents!");
 #ifdef _DEBUG
-			throw std::exception("Attempted to merge 2 null documents");
+			throw std::runtime_error("Attempted to merge 2 null documents");
 #endif
 		}
 		return base;
@@ -26,7 +29,7 @@ nlohmann::ordered_json Merge(nlohmann::ordered_json base, nlohmann::ordered_json
 	if (result.type() != next.type()) {
 		Print(LogLevel::ERR, "Please don't try to merge documents of differing types!");
 #ifdef _DEBUG
-		throw std::exception("Attempted to merge documents of differing types");
+		throw std::runtime_error("Attempted to merge documents of differing types");
 #endif
 	}
 	if (result.is_array() && next.is_array()) {

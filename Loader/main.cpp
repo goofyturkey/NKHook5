@@ -14,7 +14,7 @@ extern "C" __declspec(dllexport) int __stdcall InternetGetConnectedState(int lpd
     return result;
 }
 
-auto initialize() -> int {
+auto initialize(HINSTANCE hSelf) -> int {
     AllocConsole();
     FILE *fDummy;
     freopen_s(&fDummy, "CONIN$", "r", stdin);
@@ -31,7 +31,23 @@ auto initialize() -> int {
     std::cout << "WinINet loaded" << std::endl;
 
     std::cout << "Launching NKHook5.dll..." << std::endl;
-    auto nkhModule = LoadLibraryA("NKHook5.dll");
+    // Prefer loading NKHook5.dll from this DLL's own directory so the loader
+    // works no matter what the game's working directory is (Bloons TD 5,
+    // Bloons Monkey City, ...)
+    HMODULE nkhModule = nullptr;
+    char selfPath[MAX_PATH]{};
+    if (hSelf != nullptr && GetModuleFileNameA(hSelf, selfPath, MAX_PATH) > 0) {
+        std::string selfDir(selfPath);
+        const size_t slash = selfDir.find_last_of("\\/");
+        if (slash != std::string::npos) {
+            const std::string nkhPath = selfDir.substr(0, slash + 1) + "NKHook5.dll";
+            std::cout << "NKHook5: " + nkhPath << std::endl;
+            nkhModule = LoadLibraryA(nkhPath.c_str());
+        }
+    }
+    if (!nkhModule) {
+        nkhModule = LoadLibraryA("NKHook5.dll");
+    }
 	if(!nkhModule)
 	{
 		//Get the error message ID, if any.
@@ -70,7 +86,7 @@ extern "C" __declspec(dllexport) bool __stdcall DllMain(
     switch( fdwReason ) 
     { 
         case DLL_PROCESS_ATTACH:
-            initialize();
+            initialize(hinstDLL);
             break;
     }
     return TRUE;  // Successful DLL_PROCESS_ATTACH.

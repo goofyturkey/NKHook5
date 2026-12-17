@@ -11,11 +11,13 @@
 #include "Features/UpdateMod.h"
 #include "Settings.h"
 #include "FeatureMgr.h"
+#include "Gui/Gui.h"
 
 #include <Util/Macro.h>
 #include <Files/File.h>
 
 #include <stdio.h>
+#include <cstring>
 #include <filesystem>
 #include <map>
 
@@ -43,7 +45,19 @@ int main(int argc, const char* argv[]) {
 	FeatureMgr::RegisterFeature(new Test());
 #endif
 
-	CLI::App app("NKHook5 DevKit for v" STRING(NKHOOK_BUILD_TAG) " (" STRING(NKHOOK_BUILD_VERSION) ")");
+	//Launch the GUI when requested, or when started without any arguments.
+	//The CLI stays available for every flag-based invocation.
+	bool wantGui = (argc <= 1);
+	for (int i = 1; i < argc && !wantGui; i++) {
+		if (std::strcmp(argv[i], "--gui") == 0) {
+			wantGui = true;
+		}
+	}
+	if (wantGui) {
+		return Gui::Run(GetModuleHandleW(nullptr));
+	}
+
+	CLI::App app("NKHook5 DevKit for v" STRING(NKHOOK_BUILD_TAG) " (" STRING(NKHOOK_BUILD_VERSION) "). Pass --gui for the graphical frontend.");
 	for (const auto& [feature, option] : FeatureMgr::AllFeatures()) {
 		if (feature->FlagOnly()) {
 			FeatureMgr::AllFeatures()[feature] = app.add_flag(feature->ActivatorArgs(), feature->HelpDesc());

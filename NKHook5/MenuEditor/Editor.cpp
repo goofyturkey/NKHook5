@@ -67,6 +67,14 @@ void Editor::Render() {
 		return;
 
 	ImGui::Begin("NKHook5 Runtime Editor", &show);
+	//The game instance is set by the game constructor patch; when that patch
+	//could not be applied there is nothing to inspect yet
+	if(!g_appPtr)
+	{
+		ImGui::TextDisabled("Waiting for the game instance...");
+		ImGui::End();
+		return;
+	}
 	if(ImGui::CollapsingHeader("Screens"))
 	{
 		auto* screenManager = g_appPtr->mScreenManager;

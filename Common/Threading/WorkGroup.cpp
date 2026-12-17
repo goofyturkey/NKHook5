@@ -1,6 +1,7 @@
 #include "WorkGroup.h"
 
-#include <Windows.h>
+#include <chrono>
+#include <thread>
 
 using namespace Common;
 using namespace Common::Threading;
@@ -24,7 +25,7 @@ void WorkGroup::DoWork(std::function<void()> work)
 void WorkGroup::AwaitQueue()
 {
 	while (!IsWaiting()) {
-		Sleep(10);
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	}
 }
 

@@ -6,7 +6,11 @@
 #include "../Threading/WorkerThread.h"
 #include "../Threading/WorkGroup.h"
 
+//_OPENMP is defined when built with OpenMP (MSVC /openmp on desktop);
+//the Android build has no OpenMP runtime and runs the serial fallback.
+#ifdef _OPENMP
 #include <omp.h>
+#endif
 
 using namespace Common;
 using namespace Common::Files;
@@ -30,7 +34,9 @@ void SpriteExtract::ExtractAll()
 	auto& xmls = table->GetXmls();
 	fs::path resultDir = this->resultDir;
 
+#ifdef _OPENMP
 	omp_set_num_threads(omp_get_max_threads());
+#endif
 
 #pragma omp parallel for
 	for (int64_t i = 0; i < xmls.size(); i++) {
@@ -91,7 +97,11 @@ void SpriteExtract::ExtractAll()
 			}
 
 			delete image;
+#ifdef _OPENMP
 			Print("Saved %s! Used thread #%d of %d", frame->GetName().c_str(), omp_get_thread_num(), omp_get_max_threads());
+#else
+			Print("Saved %s! Used thread #%d of %d", frame->GetName().c_str(), 0, 1);
+#endif
 		}
 	}
 }

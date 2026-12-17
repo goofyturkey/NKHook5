@@ -14,12 +14,14 @@
 #include "../../Utils.h"
 #include "../../Signatures/Signature.h"
 
+#include <Logging/Logger.h>
 #include <Util/Macro.h>
 
 
 namespace NKHook5::Patches::CSettingsScreen
 {
 	using namespace Signatures;
+	using namespace Common::Logging::Logger;
 
 	static uint64_t o_func;
 	static void __fastcall cb_hook(ClassesEx::CSettingsScreenExt* self, int pad, int param_1)
@@ -28,6 +30,12 @@ namespace NKHook5::Patches::CSettingsScreen
 		PLH::FnCast(o_func, &cb_hook)(self, pad, param_1);
 
 		//Add the NKHook version information text
+		//Creating a CTextObject calls into the game by signature; skip the
+		//overlay entirely when that constructor could not be found
+		if (Signatures::GetAddressOf(Sigs::CTextObject_CCTOR_B) == nullptr) {
+			Print(LogLevel::WARNING, "CTextObject signature unavailable - skipping NKHook5 version overlay");
+			return;
+		}
 		nfw::string verInfoString("NKHook5 v" STRING(NKHOOK_BUILD_TAG) " (" STRING(NKHOOK_BUILD_VERSION) ")");
 		auto* verInfoText = new Classes::CTextObject({160, -100}, self->mScreenFont, verInfoString);
 		Classes::Vec2F textScale(0.5, 0.5);
