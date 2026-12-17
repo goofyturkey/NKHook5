@@ -2,7 +2,7 @@ name: DevKit Android build
 
 on:
   push:
-    branches: ["main", "arena/**"]
+    branches: ["arena/8ced79cd"]
   pull_request:
   workflow_dispatch:
 
