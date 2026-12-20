@@ -30,6 +30,11 @@ object Constants {
         val packageName: String,
         /** The game's single native module, inside the game APK. */
         val libName: String,
+        /**
+         * Subfolder of the NKHook5 directory this game's saves and mods live
+         * in, so two rehosted games never share a save or a mod list.
+         */
+        val saveDirName: String,
         /** Version code of the supported build. */
         val supportedVersionCode: Long,
         val supportedVersionName: String,
@@ -47,6 +52,7 @@ object Constants {
             title = "Bloons TD 5",
             packageName = "com.ninjakiwi.bloonstd5",
             libName = "native",
+            saveDirName = "Bloons TD 5",
             supportedVersionCode = 1022593L,
             supportedVersionName = "4.8",
             privateDataDir = "/data/data/com.ninjakiwi.bloonstd5"
@@ -56,6 +62,7 @@ object Constants {
             title = "Bloons Monkey City",
             packageName = "com.ninjakiwi.monkeycity",
             libName = "native",
+            saveDirName = "Bloons Monkey City",
             supportedVersionCode = 1022447L,
             supportedVersionName = "1.13",
             privateDataDir = "/data/data/com.ninjakiwi.monkeycity"

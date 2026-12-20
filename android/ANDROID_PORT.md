@@ -338,11 +338,15 @@ Both ABIs are hooked. They pin different Dobby commits — see §3 and §7.7.
 
 1. Install the **unmodified** BTD5 4.8 from Google Play (`com.ninjakiwi.bloonstd5`).
 2. Install `app-debug.apk` (the launcher).
-3. Push mods into a launcher mod dir (both are scanned, see §9):
+3. Push mods into the selected game's mod dir (see §9):
 
    ```bash
-   adb push MyMod.nkh /sdcard/Android/data/com.nkhook.android/files/Mods/
+   adb push MyMod.nkh "/sdcard/NKHook5/Bloons TD 5/Mods/"
    ```
+
+   With All files access not granted, use
+   `/sdcard/Android/data/com.nkhook.android/files/Bloons TD 5/Mods/`
+   instead. The legacy shared `Mods` folders are still scanned as a fallback.
 
    A mod is a `.nkh` with `modinfo.json` at the root and asset entries under
    `Assets/<Bin>/…` — the same layout the Windows loader and DevKit produce.
@@ -1036,15 +1040,21 @@ in the shell. `com.ninjakiwi.MainActivity.internalPath()` used to answer
 cannot be copied off the device.
 
 `com.nkhook.android.Storage` now answers with `/storage/emulated/0/NKHook5`
-(`Storage::ROOT_DIR_NAME`), a top-level folder next to `Download`. Two things
-consume it:
+(`Storage::ROOT_DIR_NAME`), a top-level folder next to `Download`. Each game
+gets its own subfolder inside it — `NKHook5/Bloons TD 5` and
+`NKHook5/Bloons Monkey City`, from `Constants.Game.saveDirName` — so two
+rehosted games never share a save or a mod list. Three things consume it:
 
 - `internalPath()` in the game activity, so every Java up-call that asks for a
-  save path points there;
-- `LauncherFix.setDataPaths("/data/data/com.ninjakiwi.bloonstd5", saveRoot)` in
+  save path points at the selected game's folder;
+- `LauncherFix.setDataPaths(game.privateDataDir, saveRoot)` in
   `GameLoader.prepare`, so the *native* `fopen`/`rename` redirection
   (`launcher-fix.cpp`) lands in the same place for saves the engine writes
-  without asking Java.
+  without asking Java;
+- `Storage.modsDirs`, so each game reads `NKHook5/<game>/Mods`.
+
+`Storage.saveRoot(context, game)` creates the per-game folder if it is missing:
+the engine writes straight into it with `fopen()` and does not make parents.
 
 ### Permission
 
@@ -1057,20 +1067,25 @@ Shared storage is not writable on request:
 
 `Storage.isPublicRootUsable()` does not trust any of that: it runs a real
 `mkdirs()` + write + delete in the target folder, because that is exactly what
-the game's `fopen()` will be allowed to do. If the probe fails, `saveRoot()`
-falls back to `getExternalFilesDir(null)` (no permission, but wiped on
-uninstall), and the launcher UI says so and offers the grant. The result is
-cached; `Storage.refresh()` drops the cache, and the launcher calls it in
-`onResume` so a grant made in Settings is picked up on the way back.
+the game's `fopen()` will be allowed to do. If the probe fails,
+`Storage.baseRoot()` falls back to `getExternalFilesDir(null)` (no permission,
+but wiped on uninstall), and the launcher UI says so and offers the grant. The
+result is cached; `Storage.refresh()` drops the cache, and the launcher calls it
+in `onResume` so a grant made in Settings is picked up on the way back.
 
 ### Mods follow the same root
 
-`Storage.modsDirs()` returns `<save root>/Mods` first, then the app's own
-external files dir. `ModsRepository.listMods` scans both and de-duplicates by
-file name (the earlier directory wins), so mods dropped in the old location
-keep loading. `NKHook.configure` takes a `;`-separated list of directories —
-Android paths never contain `;` — and `loadMods()` scans each in turn, skipping
-ones that do not exist yet.
+`Storage.modsDirs(context, game)` returns `<NKHook5>/<game>/Mods` first. After
+it come the pre-split locations — `<NKHook5>/Mods` and
+`<external files dir>/Mods` — which both games shared before saves and mods
+were separated; they are still scanned so a mod already dropped there keeps
+loading. `ModsRepository.listMods` scans all of them and de-duplicates by file
+name (the earlier directory wins), so a mod in the game's own folder shadows a
+stale copy in the legacy one.
+
+`NKHook.configure` takes a `;`-separated list of directories — Android paths
+never contain `;` — and `loadMods()` scans each in turn, skipping ones that do
+not exist yet.
 
 ### Notes
 

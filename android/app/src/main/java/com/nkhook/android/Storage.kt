@@ -18,7 +18,10 @@ import java.io.File
  *
  * The default is therefore a folder at the top level of shared storage --
  * `/storage/emulated/0/NKHook5`, a sibling of `Download` -- which a file
- * manager can reach and which survives a reinstall of the launcher.
+ * manager can reach and which survives a reinstall of the launcher. Each game
+ * gets its own subfolder inside it (`NKHook5/Bloons TD 5`,
+ * `NKHook5/Bloons Monkey City`), so two rehosted games keep separate progress
+ * and separate mod lists.
  *
  * That folder is only writable when the app holds *All files access*
  * (`MANAGE_EXTERNAL_STORAGE`) on Android 11+, or `WRITE_EXTERNAL_STORAGE` on
@@ -35,7 +38,7 @@ object Storage {
     private const val PROBE_NAME = ".nkhook5-write-test"
 
     @Volatile
-    private var cachedRoot: File? = null
+    private var cachedBase: File? = null
 
     @Volatile
     private var cachedIsPublic = false
@@ -75,13 +78,15 @@ object Storage {
     }
 
     /**
-     * The directory the game should keep its saves in. Cached, because the
-     * engine asks for it repeatedly and each call would otherwise write a probe
-     * file. [refresh] drops the cache (the launcher calls it in `onResume`, so
-     * a grant made in Settings is picked up when the user comes back).
+     * The NKHook5 folder itself (or, when shared storage is not writable, the
+     * app's own external files dir) -- the parent every game's save folder
+     * lives in. Cached, because the engine asks for its path repeatedly and
+     * each call would otherwise write a probe file. [refresh] drops the cache
+     * (the launcher calls it in `onResume`, so a grant made in Settings is
+     * picked up when the user comes back).
      */
-    fun saveRoot(context: Context): File {
-        cachedRoot?.let { return it }
+    fun baseRoot(context: Context): File {
+        cachedBase?.let { return it }
         val root = if (isPublicRootUsable()) {
             publicRoot()
         } else {
@@ -89,12 +94,29 @@ object Storage {
             if (ext != null && (ext.exists() || ext.mkdirs())) ext else context.filesDir
         }
         cachedIsPublic = root.absolutePath == publicRoot().absolutePath
-        cachedRoot = root
+        cachedBase = root
         return root
     }
 
+    /**
+     * The directory [game] keeps its saves in:
+     * `<NKHook5>/<game.saveDirName>` in shared storage, or the same subfolder of
+     * the app's external files dir when shared storage is not writable.
+     *
+     * Each rehosted game gets its own folder, so two games' progress never
+     * shares a directory. The folder is created if needed -- the engine writes
+     * straight into it with `fopen()` and does not make parents.
+     */
+    fun saveRoot(context: Context, game: Constants.Game): File {
+        val dir = File(baseRoot(context), game.saveDirName)
+        if (!dir.exists() && !dir.mkdirs()) {
+            NKLog.w("NKHook5Launcher", "could not create ${dir.absolutePath}")
+        }
+        return dir
+    }
+
     fun refresh() {
-        cachedRoot = null
+        cachedBase = null
         cachedIsPublic = false
     }
 
@@ -102,18 +124,30 @@ object Storage {
     fun usingPublicRoot(): Boolean = cachedIsPublic
 
     /**
-     * Every directory mods are read from, in priority order.
+     * Every directory mods are read from for [game], in priority order.
      *
-     * The first entry is `<save root>/Mods`, so mods sit next to the saves once
-     * shared storage is available. The app's own external files dir is always
-     * scanned too, so mods dropped there before this existed keep loading.
+     * The first entry is `<game's save folder>/Mods`, so mods sit next to that
+     * game's saves. After it come the pre-split locations -- `<NKHook5>/Mods`
+     * and `<external files dir>/Mods` -- which both games shared before saves
+     * and mods were separated; they are still scanned so a mod already dropped
+     * there keeps loading. [ModsRepository] deduplicates by file name, so the
+     * per-game copy wins.
      */
-    fun modsDirs(context: Context): List<File> {
-        val out = mutableListOf(File(saveRoot(context), Constants.MODS_DIRNAME))
-        val ext = context.getExternalFilesDir(null)
-        if (ext != null) {
-            val f = File(ext, Constants.MODS_DIRNAME)
-            if (f.absolutePath != out[0].absolutePath) out.add(f)
+    fun modsDirs(context: Context, game: Constants.Game): List<File> {
+        val out = mutableListOf<File>()
+        val seen = mutableSetOf<String>()
+        // Per-game first, then the pre-split shared folders. When shared
+        // storage is not writable baseRoot() *is* the external files dir, so
+        // the legacy entries can collide with each other -- hence the dedup.
+        val candidates = mutableListOf(
+            File(saveRoot(context, game), Constants.MODS_DIRNAME),
+            File(baseRoot(context), Constants.MODS_DIRNAME)
+        )
+        context.getExternalFilesDir(null)?.let {
+            candidates.add(File(it, Constants.MODS_DIRNAME))
+        }
+        for (f in candidates) {
+            if (seen.add(f.absolutePath)) out.add(f)
         }
         return out
     }

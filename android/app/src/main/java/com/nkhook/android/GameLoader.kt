@@ -115,7 +115,7 @@ object GameLoader {
             // root, so any save the engine writes through the *native* file IO
             // (not just the Java up-calls) lands in the same place as the ones
             // written through getSaveDirectory().
-            val saveRoot = Storage.saveRoot(context).absolutePath
+            val saveRoot = Storage.saveRoot(context, game).absolutePath
             NKLog.i(TAG, "redirecting the game's private storage to $saveRoot")
             JavaTrace.log("launcherfix: game private storage -> $saveRoot")
             LauncherFix.setDataPaths(game.privateDataDir, saveRoot)
@@ -133,13 +133,13 @@ object GameLoader {
         // primary one is <save root>/Mods once shared storage is available.
         // The native side takes a ';'-separated list (Android paths never
         // contain ';').
-        val modsDirs = ModsRepository.modsDirs(context)
+        val modsDirs = ModsRepository.modsDirs(context, game)
         NKLog.i(TAG, "mods directories: ${modsDirs.joinToString(";") { it.absolutePath }}")
         return try {
             JavaTrace.log("prepare: configure begin")
             NKHook.configure(
                 modsDirs.joinToString(";") { it.absolutePath },
-                Storage.saveRoot(context).absolutePath,
+                Storage.saveRoot(context, game).absolutePath,
                 assetManager,
                 game.id.id
             )

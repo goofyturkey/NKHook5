@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         val modExtensions = Constants.MOD_EXTENSIONS.joinToString(" / ") { ".$it" }
         root.addView(TextView(this).apply {
             text = "Drop $modExtensions mod files in:\n" +
-                   ModsRepository.modsDirs(this@MainActivity)
+                   ModsRepository.modsDirs(this@MainActivity, selectedGame)
                        .joinToString("\n") { it.absolutePath }
             textSize = 11f
             setPadding(0, 0, 0, dp(8))
@@ -288,7 +288,7 @@ class MainActivity : Activity() {
         launchButton.isEnabled = installed
         refreshGameButtons()
 
-        val saveRoot = Storage.saveRoot(this)
+        val saveRoot = Storage.saveRoot(this, selectedGame)
         val publicRoot = Storage.publicRoot()
         storageText.text = buildString {
             append("Saves: ${saveRoot.absolutePath}\n")
@@ -302,7 +302,7 @@ class MainActivity : Activity() {
             }
         }
 
-        val mods = ModsRepository.listMods(this)
+        val mods = ModsRepository.listMods(this, selectedGame)
         if (mods.isEmpty()) {
             modList.addView(TextView(this).apply { text = "No mods found." })
         }

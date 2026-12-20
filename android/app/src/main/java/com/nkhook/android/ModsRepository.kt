@@ -9,31 +9,31 @@ import java.util.zip.ZipFile
 object ModsRepository {
 
     /**
-     * Every directory mods are read from, in priority order.
+     * Every directory mods are read from for [game], in priority order.
      *
-     * The first is `<save root>/Mods` (shared storage once access is granted),
-     * so mods sit next to the saves. The app's own external files dir is always
-     * included as well, so mods dropped there before the save root moved keep
-     * loading.
+     * The first is that game's own `Mods` folder, next to its saves. The
+     * pre-split shared folders are appended so mods dropped there before saves
+     * and mods were separated keep loading.
      */
-    fun modsDirs(context: Context): List<File> = Storage.modsDirs(context)
+    fun modsDirs(context: Context, game: Constants.Game): List<File> =
+        Storage.modsDirs(context, game)
 
     data class Mod(val file: File, val name: String, val version: String, val loadOrder: String)
 
     /**
-     * List mod archives (*.nkh / *.zip / *.jet) with their info.
+     * List mod archives (*.nkh / *.zip / *.jet) with their info, for [game].
      *
      * `.nkh` and `.zip` mods are plain zips, so `modinfo.json` is readable here.
      * A zip without one is listed under its file name.
      *
      * The same file name in two directories is listed once, from the earlier
-     * directory, so a mod in the shared folder shadows a stale copy in the
-     * app's external dir rather than being loaded twice.
+     * directory, so a mod in the game's own folder shadows a stale copy in the
+     * legacy shared folder rather than being loaded twice.
      */
-    fun listMods(context: Context): List<Mod> {
+    fun listMods(context: Context, game: Constants.Game): List<Mod> {
         val out = mutableListOf<Mod>()
         val seen = mutableSetOf<String>()
-        for (dir in modsDirs(context)) {
+        for (dir in modsDirs(context, game)) {
             val files = dir.listFiles()?.sortedBy { it.name.lowercase() } ?: continue
             for (f in files) {
                 if (!f.isFile) continue

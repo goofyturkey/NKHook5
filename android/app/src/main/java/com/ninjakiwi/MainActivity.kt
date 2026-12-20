@@ -153,7 +153,7 @@ class MainActivity : Activity() {
         // answer here: it is the one line that says where progress will go.
         com.nkhook.android.NKLog.i(
             "NKHook5",
-            "save root: ${com.nkhook.android.Storage.saveRoot(this).absolutePath} " +
+            "save root: ${com.nkhook.android.Storage.saveRoot(this, game).absolutePath} " +
                 "(shared storage: ${com.nkhook.android.Storage.usingPublicRoot()})"
         )
 
@@ -381,7 +381,7 @@ class MainActivity : Activity() {
      * unreachable from a file manager and dies with the app.
      */
     private fun internalPath(): String =
-        com.nkhook.android.Storage.saveRoot(this).absolutePath
+        com.nkhook.android.Storage.saveRoot(this, game).absolutePath
 
     private fun externalFilesPath(): String =
         getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
