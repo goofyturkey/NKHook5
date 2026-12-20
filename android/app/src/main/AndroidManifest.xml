@@ -2,9 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Required so the launcher can see the installed game package. -->
+    <!--
+        Required so the launcher can see the installed game packages. Without
+        these, Android 11+ package-visibility filtering makes
+        PackageManager.getPackageInfo throw NameNotFoundException for a game the
+        launcher was not built from, so that game's picker button stayed
+        permanently disabled no matter how many times it was installed.
+    -->
     <queries>
         <package android:name="com.ninjakiwi.bloonstd5" />
+        <package android:name="com.ninjakiwi.monkeycity" />
     </queries>
 
     <uses-permission android:name="android.permission.INTERNET" />

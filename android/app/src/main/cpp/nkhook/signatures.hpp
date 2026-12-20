@@ -349,8 +349,17 @@ inline constexpr GameSig kBloonsMonkeyCity = {
     0xbbff74,   // CGoogleLicensing::Init
     0xbc02fc,   // CGoogleLicensing::StartLicenseCheck (state at [this+8])
     0, 0,       // no licence-failure gate in this game
-    0, 0, 0,    // factory constructors: not derived yet
-    0, 0,       // flag convertor: not derived yet
+    // Factory constructors -- the functions CBloonsTD5Game::LoadContent calls
+    // right after allocating each factory (call sites 0x6857d0 / 0x6857e4 /
+    // 0x6857f8, allocation sizes 0x120 / 0xc8 / 0xc0). The decomp labels them
+    // CBaseFactory<...>::CBaseFactory; each installs its concrete vtable
+    // through a GOT global (CTowerFactory 0x14ed970, CWeaponFactory 0x14edbe0,
+    // CBloonFactory 0x14ed1e8).
+    0x68e700,   // CBloonFactory constructor
+    0x687940,   // CTowerFactory constructor
+    0x68a330,   // CWeaponFactory constructor
+    0x696140,   // CFlagStringConvertor::RegisterCategory
+    0x6831f8,   // CFlagStringConvertor::Lookup
 };
 
 #else // NKH_ARCH_AARCH64
